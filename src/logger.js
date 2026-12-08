@@ -1,0 +1,41 @@
+// Structured event log: kept in memory, persisted to storage.local, optionally streamed to tools/log-sink.js.
+
+import { api, state, cfg } from "./state.js";
+import { MAX_LOG } from "./config.js";
+
+export let logs = [];          // live binding: importers always see the current array
+let saveTimer = null;
+let listener = null;
+
+export const clip = (v, n = 800) => {
+  if (v == null) return v;
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return s.length > n ? s.slice(0, n) + "…[+" + (s.length - n) + " chars]" : s;
+};
+
+const persist = () => api.storage.local.set({ logs }).catch(() => {});
+
+export function loadLogs(saved) {
+  logs = Array.isArray(saved) ? saved : [];
+  state.runId = logs.reduce((m, e) => Math.max(m, e.run || 0), 0);
+}
+
+export function clearLogs() {
+  logs = [];
+  persist();
+}
+
+// ui.js registers a callback so the open log viewer updates live.
+export function onLog(fn) { listener = fn; }
+
+export function logEvent(type, data = {}) {
+  const e = { t: new Date().toISOString(), run: state.runId, type, ...data };
+  logs.push(e);
+  if (logs.length > MAX_LOG) logs.splice(0, logs.length - MAX_LOG);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persist, 400);
+  if (cfg.sinkOn && cfg.sinkUrl.trim()) {
+    fetch(cfg.sinkUrl.trim(), { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(e) }).catch(() => {});
+  }
+  if (listener) listener(e);
+}

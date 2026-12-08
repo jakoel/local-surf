@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Local Agent Browsing",
+  "version": "1.0.0",
+  "description": "Research the web with a local Ollama model that controls your browser.",
+  "permissions": ["tabs", "scripting", "storage", "unlimitedStorage"],
+  "host_permissions": ["<all_urls>"],
+  "sidebar_action": {
+    "default_title": "Local Agent Browsing",
+    "default_panel": "sidebar.html",
+    "open_at_install": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "page-agent@localhost",
+      "strict_min_version": "115.0"
+    }
+  }
+}

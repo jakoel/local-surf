@@ -1,0 +1,124 @@
+# Architecture
+
+Local Surf is a Firefox sidebar extension. You type a research task; a **local Ollama model** drives a background
+browser tab (search, open pages, read, take notes) and writes a Markdown report with sources. Nothing leaves your
+machine except the web requests the pages themselves make.
+
+There is **no build step**: plain ES modules, loaded by `sidebar.html` via `<script type="module" src="src/ui.js">`.
+
+## File map
+
+```
+manifest.json        MV3 manifest: sidebar_action, permissions (tabs, scripting, storage, unlimitedStorage, <all_urls>)
+sidebar.html         Markup + all CSS (dark theme tokens at the top). Loads src/ui.js
+fonts/               Local copies of Manrope and Space Grotesk (OFL licensed)
+tools/log-sink.js    Optional dev tool: local HTTP listener that appends log events to logs/agent.jsonl
+src/
+  config.js          Constants (limits, thresholds) and the SYSTEM prompt (the tool descriptions the model sees)
+  state.js           `api`, shared mutable `state`, user `cfg`, `baseUrl()`
+  bus.js             `ui` bridge: lets agent code show messages without touching the DOM
+  logger.js          Event log: memory + storage.local + optional live stream; `logEvent`, `clip`
+  memory.js          Shape of one task's memory (`mem`) and the prompt formatting helpers
+  markdown.js        Small, escaped Markdown renderer for reports
+  page.js            Functions injected INTO web pages (must be self-contained)
+  browser.js         Everything that touches tabs: agent tab, navigate, snapshot, parallel page reading
+  llm.js             Everything that talks to Ollama: chat, prompt, context accounting, helper calls
+  reader.js          Reading tools: open_many and read_section
+  agent.js           The loop (runAgent) and the tool dispatcher (perform). Start reading here
+  ui.js              Entry point: DOM, chat, settings, log viewer, events
+```
+
+## Dependency direction
+
+Dependencies only point downward; there are no cycles. `state`, `config`, `bus`, `memory`, `markdown` and `page`
+import nothing from the project (or only `state`).
+
+```
+ui ──▶ agent ──▶ reader ──▶ llm ──▶ memory
+ │       │          │        │
+ │       │          └──▶ browser ──▶ page
+ │       └──────────────▶ logger ──▶ state, config
+ └──▶ markdown, bus (bindUi)
+```
+
+`ui.js` is the only module that touches the DOM. The agent reaches the UI exclusively through `bus.js`
+(`ui.addMsg`, `ui.step`, `ui.thinking`, `ui.status`, `ui.ctx`).
+
+## How a run works
+
+`ui.js` submit handler -> `agent.runAgent(task)`:
+
+1. **Snapshot** (`browser.snapshot` -> `page.readPage`): URL, title, visible interactive elements tagged
+   `data-agent-ref="e1"…`, and ~1200 chars of text. On search-engine pages it instead lists *every* organic result
+   (`results: [{n,title,url,snippet}]`).
+2. **Decide** (`llm.askModel`): builds one prompt = system prompt + earlier chat turns + a state message
+   (task, today's date, notes, page list, recent actions, current page, context %). Asks Ollama for **one JSON
+   action**. Reasoning is adaptive (`agent.shouldThink`): off for routine steps (~1 s), on when there are 3+ notes,
+   after a failed action, or from step 8.
+3. **Act** (`agent.perform`): runs the tool, returns `{ok, result|error}`.
+4. **Remember**: the result goes into `mem.log`; reading tools also distil facts into `mem.notes`.
+5. Repeat until `finish`, Stop, 3 consecutive failures, or `MAX_STEPS`. The last two cases still produce an answer
+   from the notes (`llm.finalReport`).
+
+### Tools (what the model can call)
+
+| Tool | Implemented in | Notes |
+|---|---|---|
+| `navigate {url}` | agent.js -> browser.navigate | Waits for the *new* page to load; http(s) only |
+| `open_many {urls}` | reader.openMany | Up to 5 parallel background tabs. Pages <= `SHORT_PAGE` chars return in full, longer ones as a section outline. Already-opened URLs are skipped |
+| `read_section {page, sections}` / `{reads:[…]}` | reader.readSection | Max 4 sections per call, `SECTION_CAP` chars each; text comes from memory, no tab needed |
+| `read {offset}` | page.pageText | Raw text window of the current page |
+| `note {text,url}` | agent.perform | Model-written note |
+| `click` `type` `press` `scroll` `back` | page.applyAction / browser.goBack | Scroll also handles inner scroll containers and reports how far it moved |
+| `finish {report}` | agent.runAgent | Ends the run |
+
+### Memory and context management
+
+The model has a small context window (`NUM_CTX`), so raw page text is never kept in the prompt:
+
+- **Outline first**: long pages become `s1…sN` section outlines (`page.buildSections` + `browser.finishSections`).
+- **Facts, not text**: after each read, a separate no-thinking model call (`llm.rememberFacts`) extracts <= 60 words
+  of task-relevant facts into `mem.notes` with the source URL.
+- **Pages list**: every prompt lists opened pages and which sections are read (`memory.pageLine`), so the model never
+  reopens a page.
+- **Only the newest result is shown in full**; older results are cut to 150 chars (`memory.logText`).
+- **Calibrated meter**: `state.charsPerToken` is re-learned from Ollama's real `prompt_eval_count` after each call.
+- **Compaction**: at >= 65 % the action log is replaced by a model-written summary (`llm.compact`).
+
+### State
+
+- `state` (state.js): `stop`, `history`, `agentTabId`, `runId`, `ctxPct`, `charsPerToken`.
+- `cfg` (state.js): `base`, `model`, `reason`, `sinkOn`, `sinkUrl`. Mirrored from the settings panel by `ui.syncCfg()`
+  and persisted in `storage.local`.
+- `mem` (memory.js): per task, discarded when the task ends. Only the final report (clipped) is kept in `state.history`.
+
+## Logging
+
+Every step emits structured events through `logger.logEvent`: `run_start`, `model` (timing, tokens, reasoning text,
+raw output, prompt), `tool_call`, `tool_result`, `extract`, `compact`, `parse_error`, `finish`, `stopped`, `aborted`,
+`step_limit`, `error`.
+
+- Open the **☰ log** in the sidebar to read them live, copy them, or save a `.jsonl`.
+- Events persist in `storage.local` (last `MAX_LOG`).
+- Optional live file: run `node tools/log-sink.js`, then tick *Stream log to a local file* in ⚙. Events are appended to
+  `logs/agent.jsonl` (git-ignored). The sink listens on 127.0.0.1 only and accepts only `moz-extension://` origins.
+
+## Extending
+
+**Add a tool**
+1. Describe it (one line, exact JSON) in `SYSTEM` in `config.js`.
+2. Implement it as a branch in `agent.perform` (or a function in `reader.js` / `browser.js`).
+3. If it runs inside the page, add a self-contained function to `page.js` and call it with `inTab(fn, args)`.
+4. Add an icon in `ICONS` in `ui.js` (optional).
+
+**Tune behaviour**: all thresholds are in `config.js`; reasoning policy is `agent.shouldThink`.
+
+**Page-side code rule**: functions in `page.js` are serialized with `executeScript({func})`. They cannot use imports
+or outer variables, and must return JSON-serializable data.
+
+## Requirements and gotchas
+
+- Firefox 115+ (Manifest V3 with `sidebar_action`). Load via `about:debugging` -> This Firefox -> Load Temporary Add-on.
+- Ollama must accept extension requests: set `OLLAMA_ORIGINS=moz-extension://*` and restart Ollama (otherwise HTTP 403).
+- A model that supports the `think` option (e.g. Gemma 4) makes adaptive reasoning meaningful; others ignore it.
+- Reloading a temporary add-on can give it a new internal storage folder, which resets saved settings and logs.

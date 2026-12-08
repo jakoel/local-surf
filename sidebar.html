@@ -1,0 +1,210 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local Agent Browsing</title>
+  <style>
+    @font-face { font-family: "Manrope"; font-weight: 400 800; font-display: swap; src: url("fonts/manrope.woff2") format("woff2"); }
+    @font-face { font-family: "Space Grotesk"; font-weight: 500 700; font-display: swap; src: url("fonts/spacegrotesk.woff2") format("woff2"); }
+
+    /* dark theme */
+    :root {
+      color-scheme: dark;
+      --ink: #f3f0e7; --ink-soft: #d9d6cb; --paper: #0f1115; --field: #1b1e25; --surface: #171a20; --on-accent: #15171c;
+      --quiet: #a4a49a; --faint: #75756c; --copy: #d6d3c8;
+      --line: #f3f0e726; --danger: #ff5c7c; --danger-bg: #b3123a; --highlighter: #ffd23f; --violet: #7c5cff; --teal: #5cbfa8;
+      --font: "Manrope", system-ui, sans-serif; --font-card: "Space Grotesk", "Manrope", sans-serif;
+      --mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; display: flex; flex-direction: column; background: var(--paper); color: var(--ink);
+      font: 14px/1.55 var(--font);
+    }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    ::selection { background: var(--highlighter); color: var(--on-accent); }
+
+    /* header */
+    header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+    .sub { font-size: 12px; font-weight: 600; color: var(--quiet); max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .grow { flex: 1; min-width: 0; }
+    .icon-btn {
+      width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
+      display: grid; place-items: center; color: var(--ink); font-size: 14px; transition: .15s;
+    }
+    .icon-btn:hover { background: var(--highlighter); color: var(--on-accent); border-color: var(--highlighter); }
+
+    /* settings */
+    #settings { display: none; gap: 8px; padding: 12px 14px; background: var(--field); border-bottom: 1px solid var(--line); }
+    #settings.open { display: grid; }
+    #settings label { font-size: 11.5px; font-weight: 600; color: var(--quiet); display: grid; gap: 4px; }
+    #settings input { width: 100%; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 500; }
+    #settings select { width: 100%; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 500; }
+    #settings .chk > span { display: flex; align-items: center; gap: 6px; }
+    #settings input[type=checkbox] { width: auto; accent-color: var(--highlighter); }
+    #settings input:focus, #goal:focus, #model:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+    /* log viewer */
+    #logview { display: none; flex-direction: column; position: fixed; inset: 53px 0 0 0; z-index: 10; background: var(--paper); }
+    #logview.open { display: flex; }
+    .logbar { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-family: var(--font-card); }
+    .logbar button { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 600; }
+    .logbar button:hover { background: var(--highlighter); color: var(--on-accent); border-color: var(--highlighter); }
+    #logbody { flex: 1; overflow: auto; padding: 8px 14px; font: 11px/1.5 var(--mono); }
+    .ll { white-space: pre-wrap; overflow-wrap: anywhere; padding: 3px 0; border-bottom: 1px dashed var(--line); color: var(--quiet); }
+    .ll.run_start { color: var(--highlighter); font-weight: 700; }
+    .ll.model { color: var(--violet); }
+    .ll.tool_call { color: var(--ink); }
+    .ll.tool_result { color: var(--teal); }
+    .ll.finish { color: var(--highlighter); }
+    .ll.bad { color: var(--danger); }
+
+    /* chat */
+    #chat { flex: 1; overflow-y: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; }
+    #chat::-webkit-scrollbar { width: 8px; }
+    #chat::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+
+    .msg { max-width: 100%; overflow-wrap: anywhere; animation: pop .18s ease-out; }
+    @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
+    .user {
+      align-self: flex-end; max-width: 88%; white-space: pre-wrap; padding: 9px 14px; font-weight: 500;
+      background: var(--highlighter); color: var(--on-accent); border-radius: 20px 20px 6px 20px;
+    }
+    .bot {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 20px 20px 20px 6px;
+      padding: 12px 16px; font-family: var(--font); color: var(--copy);
+      box-shadow: 0 1px 0 var(--line), 3px 3px 0 var(--highlighter);
+    }
+    .bot > :first-child { margin-top: 0; } .bot > :last-child { margin-bottom: 0; }
+    .bot h2 { font: 700 14px/1.3 var(--font-card); color: var(--ink); margin: 14px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+    .bot p { margin: 6px 0; }
+    .bot ul { margin: 6px 0; padding-left: 20px; } .bot li { margin: 3px 0; }
+    .bot b { color: var(--ink); font-weight: 700; }
+    .bot a {
+      color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--highlighter);
+      text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-skip-ink: none; border-radius: 3px;
+    }
+    .bot a:hover { background: var(--highlighter); color: var(--on-accent); text-decoration-color: transparent; }
+    .bot code { font-family: var(--mono); background: var(--field); padding: 1px 6px; border-radius: 6px; font-size: .9em; }
+
+    /* agent activity */
+    .step {
+      display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--quiet);
+      padding: 2px 4px 2px 10px; border-left: 2px solid var(--line);
+    }
+    .step .ic { flex: none; width: 16px; text-align: center; }
+    .step .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .step b { color: var(--ink); font-weight: 700; margin-right: 5px; font-family: var(--font-card); }
+    .step.err { color: var(--danger); border-left-color: var(--danger); }
+    .step.err .tx { white-space: normal; }
+
+    .thinking { align-self: flex-start; display: flex; gap: 5px; padding: 6px 10px; }
+    .thinking i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink); animation: blink 1.2s infinite; }
+    .thinking i:nth-child(2) { animation-delay: .2s; background: var(--violet); }
+    .thinking i:nth-child(3) { animation-delay: .4s; background: var(--teal); }
+    @keyframes blink { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
+
+    /* empty state */
+    #empty { margin: auto 0; text-align: center; display: grid; gap: 10px; justify-items: center; padding: 10px; }
+        #empty h1 { font: 700 19px/1.25 var(--font-card); margin: 6px 0 0; }
+    #empty p { margin: 0; color: var(--quiet); max-width: 250px; }
+    .chips { display: grid; gap: 8px; width: 100%; margin-top: 10px; }
+    .chip {
+      text-align: left; padding: 10px 16px; border-radius: 999px; border: 1px solid var(--line);
+      background: var(--surface); font-weight: 600; font-size: 13px; transition: .15s;
+    }
+    .chip:hover { background: var(--highlighter); border-color: var(--highlighter); color: var(--on-accent); }
+
+    /* composer */
+    form { padding: 10px 14px 14px; border-top: 1px solid var(--line); background: var(--paper); }
+    .box {
+      display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 16px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: 24px;
+    }
+    .box:focus-within { border-color: var(--highlighter); box-shadow: 3px 3px 0 var(--highlighter); }
+    #goal {
+      flex: 1; border: none; outline: none !important; background: transparent; resize: none;
+      max-height: 140px; min-height: 26px; padding: 6px 0; line-height: 1.45; font-weight: 500;
+    }
+    #goal::placeholder { color: var(--faint); }
+    .send, .halt {
+      width: 34px; height: 34px; flex: none; border: none; border-radius: 999px; color: var(--on-accent); font-size: 14px;
+      display: grid; place-items: center;
+    }
+    .send { background: var(--highlighter); } .send:hover { filter: brightness(1.08); }
+    .send:disabled { opacity: .35; cursor: default; }
+    .halt { background: var(--danger-bg); color: #fff; display: none; }
+    .running .send { display: none; } .running .halt { display: grid; }
+    .foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+    .foot .icon-btn { width: 28px; height: 28px; font-size: 13px; }
+    #ctx { font-size: 11.5px; font-weight: 700; color: var(--quiet); white-space: nowrap; font-family: var(--font-card); }
+    #model {
+      flex: 1; min-width: 0; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
+      background: var(--surface); font-size: 12px; font-weight: 600; color: var(--quiet);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="grow">
+      <div class="sub" id="status"></div>
+    </div>
+    <button class="icon-btn" id="logbtn" title="Agent log">&#9776;</button>
+    <button class="icon-btn" id="clear" title="New chat">✚</button>
+    <button class="icon-btn" id="gear" title="Settings">⚙</button>
+  </header>
+
+  <div id="logview">
+    <div class="logbar">
+      <b>Agent log</b>
+      <span class="grow"></span>
+      <button type="button" id="logcopy">Copy</button>
+      <button type="button" id="logsave">Save .jsonl</button>
+      <button type="button" id="logclear">Clear</button>
+      <button type="button" id="logclose">Close</button>
+    </div>
+    <div id="logbody"></div>
+  </div>
+
+  <div id="settings">
+    <label>Ollama URL <input id="base" spellcheck="false" placeholder="http://127.0.0.1:11434"></label>
+    <label>Reasoning
+      <select id="reason">
+        <option value="adaptive">Adaptive: fast steps, thinks when it matters</option>
+        <option value="always">Always think (slowest, most careful)</option>
+        <option value="never">Never think (fastest)</option>
+      </select></label>
+    <label class="chk"><span><input type="checkbox" id="sinkon"> Stream log to a local file</span>
+      <input id="sinkurl" spellcheck="false" placeholder="http://127.0.0.1:8765/log"></label>
+  </div>
+
+  <div id="chat">
+    <div id="empty">
+      <h1>What should I research?</h1>
+      <p>I browse the web in my own tab and report back with sources.</p>
+      <div class="chips">
+        <button class="chip" type="button">Compare Firefox and Chrome extension APIs</button>
+        <button class="chip" type="button">Latest news about local LLMs on consumer GPUs</button>
+        <button class="chip" type="button">Best practices for securing a home network</button>
+      </div>
+    </div>
+  </div>
+
+  <form id="task">
+    <div class="box" id="box">
+      <textarea id="goal" rows="1" placeholder="Ask anything…" required></textarea>
+      <button type="submit" id="run" class="send" title="Send">➤</button>
+      <button type="button" id="stop" class="halt" title="Stop">■</button>
+    </div>
+    <div class="foot">
+      <select id="model" title="Model"></select>
+      <span id="ctx" title="Context window used"></span>
+      <button type="button" class="icon-btn" id="refresh" title="Refresh models">⟳</button>
+    </div>
+  </form>
+  <script type="module" src="src/ui.js"></script>
+</body>
+</html>

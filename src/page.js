@@ -1,0 +1,199 @@
+// Page-side functions. Each one is serialized by scripting.executeScript({ func }) and run INSIDE the web page,
+// so every function here must be completely self-contained: no imports, no references to module variables.
+// They return plain JSON-serializable data to the extension.
+
+// Snapshot for the model: visible interactive elements (tagged data-agent-ref), page text, and on search-engine
+// pages the full list of organic results.
+export function readPage() {
+  const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const ENGINE = /(^|\.)(google|bing|duckduckgo|yahoo|brave|startpage|ecosia|qwant)\.[a-z.]+$/;
+  const host = location.hostname.replace(/^www\./, "");
+  const isSearch = ENGINE.test(host) && (/[?&](q|p|query)=/.test(location.search) || location.pathname.startsWith("/html"));
+
+  // On a search-results page list EVERY organic result (not just those in the viewport).
+  let results = null, next = "";
+  if (isSearch) {
+    const unwrap = (href) => {
+      try {
+        const u = new URL(href, location.href);
+        if (/duckduckgo\./.test(u.hostname) && u.pathname.startsWith("/l/") && u.searchParams.get("uddg")) return u.searchParams.get("uddg");
+        if (/google\./.test(u.hostname) && u.pathname === "/url" && u.searchParams.get("q")) return u.searchParams.get("q");
+        return u.href;
+      } catch { return ""; }
+    };
+    const box = document.querySelector("#rso, #search, #b_results, #links, .results, [data-testid=mainline], main") || document.body;
+    const gather = (strict) => {
+      const out = [], seen = new Set();
+      for (const a of box.querySelectorAll("a[href]")) {
+        const url = unwrap(a.getAttribute("href"));
+        if (!/^https?:/.test(url) || seen.has(url)) continue;
+        let h = "";
+        try { h = new URL(url).hostname.replace(/^www\./, ""); } catch { continue; }
+        if (ENGINE.test(h) || !a.getClientRects().length) continue;
+        const head = a.querySelector("h1,h2,h3,h4");
+        const title = clean(head ? head.innerText : a.innerText);
+        const resultLike = head || a.classList.contains("result__a") || (a.parentElement && /^H[1-4]$/.test(a.parentElement.tagName));
+        if (title.length < (strict ? 6 : 25) || (strict && !resultLike)) continue;
+        seen.add(url);
+        const holder = a.closest("div.g, li.b_algo, .result, article, .snippet, [data-hveid]") || (a.parentElement && a.parentElement.parentElement);
+        let snippet = holder ? clean(holder.innerText) : "";
+        if (snippet.startsWith(title)) snippet = snippet.slice(title.length).trim();
+        out.push({ n: out.length + 1, title: title.slice(0, 90), url: url.slice(0, 160), snippet: snippet.slice(0, 110) });
+        if (out.length >= 15) break;
+      }
+      return out;
+    };
+    results = gather(true);
+    if (results.length < 3) results = gather(false);
+    const nx = document.querySelector('a#pnnext, a[rel=next], a[aria-label="Next page"], a.sb_pagN');
+    if (nx && nx.href) next = nx.href.slice(0, 160);
+  }
+
+  const nodes = document.querySelectorAll('a,button,input,textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]');
+  const elements = [];
+  const maxEl = results ? 12 : 40;
+  for (const el of nodes) {
+    if (elements.length >= maxEl) break;
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > innerHeight || rect.width < 2 || rect.height < 2) continue;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    const ref = "e" + (elements.length + 1);
+    el.setAttribute("data-agent-ref", ref);
+    const type = (el.getAttribute("type") || "").toLowerCase();
+    let name = el.getAttribute("aria-label") || "";
+    if (!name && el.id) {
+      const lab = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+      if (lab) name = lab.innerText;
+    }
+    if (!name) name = el.innerText || el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("name") || "";
+    const item = { ref, tag: el.tagName.toLowerCase(), type, name: name.replace(/\s+/g, " ").trim().slice(0, 80) };
+    if (el.tagName === "A" && el.href) item.href = el.href.slice(0, 120);
+    if (type !== "password" && el.value) item.value = String(el.value).slice(0, 60);
+    elements.push(item);
+  }
+  if (results) return { url: location.href, title: document.title, results, ...(next ? { next } : {}), elements };
+  const text = (document.body ? document.body.innerText : "").replace(/\s+/g, " ").trim();
+  return { url: location.href, title: document.title, textLength: text.length, text: text.slice(0, 1200), elements };
+}
+
+// Plain text of the page, a window of it (used by the "read" tool).
+export function pageText(offset, limit) {
+  const text = (document.body ? document.body.innerText : "").replace(/\s+/g, " ").trim();
+  return { ok: true, total: text.length, offset, text: text.slice(offset, offset + limit) };
+}
+
+// click / type / press / scroll on elements tagged by readPage.
+export function applyAction(a) {
+  const find = (ref) => document.querySelector('[data-agent-ref="' + CSS.escape(String(ref || "")) + '"]');
+  if (a.tool === "click") {
+    const el = find(a.ref);
+    if (!el) return { ok: false, error: "no element " + a.ref };
+    el.click();
+    return { ok: true };
+  }
+  if (a.tool === "type") {
+    const el = find(a.ref);
+    if (!el) return { ok: false, error: "no element " + a.ref };
+    const type = (el.getAttribute("type") || "").toLowerCase();
+    if (type === "password" || type === "file") return { ok: false, error: type + " fields are skipped" };
+    el.focus();
+    const text = String(a.text ?? "");
+    if (el.isContentEditable) {
+      el.textContent = text;
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, data: text }));
+    } else {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+      const desc = Object.getOwnPropertyDescriptor(proto.prototype, "value");
+      if (desc && desc.set) desc.set.call(el, text); else el.value = text;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (a.submit === true || a.submit === "true") {
+      if (el.form && el.form.requestSubmit) el.form.requestSubmit();
+      else if (el.form) el.form.submit();
+    }
+    return { ok: true };
+  }
+  if (a.tool === "press") {
+    const key = String(a.key || "Enter");
+    const el = document.activeElement || document.body;
+    el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    if (key === "Enter" && el.form && el.form.requestSubmit) el.form.requestSubmit();
+    return { ok: true };
+  }
+  if (a.tool === "scroll") {
+    const dir = a.direction === "up" ? -1 : 1;
+    const amount = Math.max(300, Math.round(innerHeight * 0.8)) * dir;
+    const root = document.scrollingElement || document.documentElement;
+    const canScroll = (el) => {
+      if (el === root) return root.scrollHeight > root.clientHeight + 4;
+      const oy = getComputedStyle(el).overflowY;
+      return /(auto|scroll|overlay)/.test(oy) && el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 40;
+    };
+    const room = (el) => dir > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop; // px left in this direction
+    let target = null, label = "page";
+    const start = a.ref ? find(a.ref) : null;
+    if (a.ref && !start) return { ok: false, error: "no element " + a.ref };
+    for (let el = start; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      if (canScroll(el)) { target = el; label = "element " + a.ref; break; }
+    }
+    if (!target && canScroll(root) && room(root) > 2) target = root;
+    if (!target) { // largest scrollable container that still has room
+      let best = 0;
+      for (const el of document.querySelectorAll("*")) {
+        if (el === root || !canScroll(el) || room(el) <= 2) continue;
+        const r = el.getBoundingClientRect();
+        const area = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) * r.width;
+        if (area > best) { best = area; target = el; label = "inner container <" + el.tagName.toLowerCase() + ">"; }
+      }
+    }
+    if (!target) return { ok: true, result: "nothing scrollable in that direction (already at " + (dir > 0 ? "bottom" : "top") + ")" };
+    const before = target.scrollTop;
+    const opts = { top: amount, left: 0, behavior: "instant" }; // instant, so smooth-scroll pages report the move
+    if (target === root) window.scrollBy(opts); else target.scrollBy(opts);
+    const moved = Math.round(Math.abs(target.scrollTop - before));
+    const total = target.scrollHeight - target.clientHeight;
+    const pct = total > 0 ? Math.round((target.scrollTop / total) * 100) : 100;
+    if (target === root && label === "page" && !moved) return { ok: true, result: "page did not move (already at " + (dir > 0 ? "bottom" : "top") + ")" };
+    return { ok: true, result: "scrolled " + label + " " + (dir > 0 ? "down " : "up ") + moved + "px, now " + pct + "% down" + (room(target) <= 2 ? " (at " + (dir > 0 ? "bottom" : "top") + ")" : "") };
+  }
+  return { ok: false, error: "unknown tool " + a.tool };
+}
+
+// Splits the readable content into sections by headings; nav/footer/aside are skipped. Used by open_many.
+export function buildSections() {
+  const SKIP = "script,style,noscript,svg,template,iframe,nav,footer,aside,header,[role=navigation],[role=banner],[role=contentinfo],[role=complementary],[aria-hidden=true]";
+  const collect = (root) => {
+    const out = [];
+    let cur = { level: 0, heading: "(intro)", parts: [] };
+    const flush = () => {
+      const text = cur.parts.join("\n").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+      if (text || cur.level) out.push({ level: cur.level, heading: cur.heading, text: text.slice(0, 20000) });
+    };
+    const walk = (el) => {
+      for (const ch of el.children) {
+        if (ch.matches(SKIP)) continue;
+        if (/^H[1-4]$/.test(ch.tagName)) {
+          const h = ch.innerText.replace(/\s+/g, " ").trim();
+          if (!h) continue;
+          flush();
+          cur = { level: +ch.tagName[1], heading: h.slice(0, 100), parts: [] };
+        } else if (ch.querySelector("h1,h2,h3,h4")) {
+          walk(ch);
+        } else {
+          const t = ch.innerText;
+          if (t && t.trim()) cur.parts.push(t);
+        }
+      }
+    };
+    walk(root);
+    flush();
+    return out;
+  };
+  const size = (secs) => secs.reduce((n, s) => n + s.text.length, 0);
+  const main = document.querySelector("main,[role=main],article");
+  let sections = main ? collect(main) : [];
+  if (!main || size(sections) < 300) sections = collect(document.body);
+  return { total: size(sections), sections };
+}

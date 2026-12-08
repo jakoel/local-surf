@@ -1,0 +1,8 @@
+# agent logs contain page text and queries
+logs/
+*.jsonl
+
+# local scratch
+_old/
+node_modules/
+.claude/
