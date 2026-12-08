@@ -69,7 +69,7 @@ ui ──▶ agent ──▶ reader ──▶ llm ──▶ memory
 | `read_section {page, sections}` / `{reads:[…]}` | reader.readSection | Max 4 sections per call, `SECTION_CAP` chars each; text comes from memory, no tab needed |
 | `read {offset}` | page.pageText | Raw text window of the current page |
 | `note {text,url}` | agent.perform | Model-written note |
-| `click` `type` `press` `scroll` `back` | page.applyAction / browser.goBack | Scroll also handles inner scroll containers and reports how far it moved |
+| `click` `type` `press` `scroll` `back` | page.applyAction / browser.goBack | Scroll is human-like (varied distance, eased over ~0.5-1.4 s, inner containers supported); a hidden tab cannot animate, so the *Show the agent tab while it scrolls* setting (`cfg.watch`) brings it to the front |
 | `finish {report}` | agent.runAgent | Ends the run |
 
 ### Memory and context management
@@ -83,6 +83,9 @@ The model has a small context window (`NUM_CTX`), so raw page text is never kept
   reopens a page.
 - **Only the newest result is shown in full**; older results are cut to 150 chars (`memory.logText`).
 - **Calibrated meter**: `state.charsPerToken` is re-learned from Ollama's real `prompt_eval_count` after each call.
+- **Compact page block**: the snapshot is rendered by `memory.pageBlock` as plain lines (`e5 link "Home" /home`), about half the tokens of JSON.
+- **`read` is distilled too**: its text is shown once, then facts go to `mem.notes` (feeds scroll away). Click results say whether the page changed.
+- **Loop guard**: the same action with the same outcome 3 times in the last 8 steps appends a warning to the result and switches reasoning on (`agent.shouldThink`).
 - **Compaction**: at >= 65 % the action log is replaced by a model-written summary (`llm.compact`).
 
 ### State

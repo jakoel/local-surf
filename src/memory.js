@@ -27,3 +27,19 @@ export function outlineText(p) {
 // One line per opened page in every prompt; a check mark = section already read.
 export const pageLine = (p) => p.id + " " + p.title.slice(0, 70) + " <" + p.url.slice(0, 100) + "> " +
   (p.full ? "(read fully)" : "sections: " + p.sections.slice(0, 14).map((s) => s.id + " " + s.heading.slice(0, 25) + (s.read ? "✓" : "")).join(", "));
+
+// The current page as compact text (about half the tokens of JSON): header, text or search results, then elements.
+export function pageBlock(p) {
+  const out = [(p.title || "") + " <" + (p.url || "") + ">"];
+  if (p.note) out.push(p.note);
+  if (p.results) {
+    out.push("results:");
+    for (const r of p.results) out.push(r.n + ". " + r.title + " <" + r.url + "> " + (r.snippet || ""));
+    if (p.next) out.push("next page: " + p.next);
+  } else if (p.text) out.push("text[" + p.textLength + " chars, first " + p.text.length + "]: " + p.text);
+  const els = (p.elements || []).filter((e) => e.name || e.value).map((e) =>
+    e.ref + " " + (e.tag === "a" ? "link" : e.tag + (e.type && e.type !== "button" && e.type !== "submit" ? ":" + e.type : "")) +
+    ' "' + (e.name || "") + '"' + (e.value ? " =" + e.value : "") + (e.href && !p.results ? " " + e.href.replace(/^https?:\/\/[^/]+/, "").slice(0, 50) : ""));
+  if (els.length) out.push("elements:\n" + els.slice(0, p.results ? 12 : 30).join("\n"));
+  return out.join("\n");
+}

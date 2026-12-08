@@ -3,7 +3,7 @@
 
 export const ui = {
   addMsg() {},      // (cls, text, asMarkdown) add a chat message
-  step() {},        // (action) show a tool call line
+  step() {},        // (action) show a tool call card; returns {done(ok,text)}
   thinking() {},    // (on) show/hide the typing dots
   status() {},      // (text) header status line
   ctx() {}          // (percent) context meter

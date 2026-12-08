@@ -17,6 +17,7 @@ export const cfg = {
   base: "http://127.0.0.1:11434",
   model: "",
   reason: "adaptive",   // "adaptive" | "always" | "never": see agent.js
+  watch: true,          // bring the agent tab to the front while it scrolls, so the scrolling can be watched
   sinkOn: false,        // stream log events to tools/log-sink.js
   sinkUrl: "http://127.0.0.1:8765/log"
 };

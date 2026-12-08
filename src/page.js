@@ -50,16 +50,28 @@ export function readPage() {
   }
 
   const nodes = document.querySelectorAll('a,button,input,textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]');
+  // Prefer the page's main content over site chrome (nav bars, footers, sidebars).
+  const mainEl = (() => { const m = document.querySelector("main,[role=main],#dp,#search,#main-content,#content"); return m && (m.innerText || "").trim().length > 300 ? m : document.body; })();
   const elements = [];
-  const maxEl = results ? 12 : 40;
+  const maxEl = results ? 12 : 30;
+  const seen = [];
+  let scanned = 0;
   for (const el of nodes) {
-    if (elements.length >= maxEl) break;
+    if (++scanned > 600) break;
     const rect = el.getBoundingClientRect();
     if (rect.bottom < 0 || rect.top > innerHeight || rect.width < 2 || rect.height < 2) continue;
     const style = getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden") continue;
+    seen.push(el);
+  }
+  // Rank: inside the main content first, then everything else, site chrome (nav/header/footer/aside) last. Sort is stable.
+  const chrome = (el) => !!el.closest("nav,header,footer,aside,[role=navigation],[role=banner],[role=contentinfo]");
+  const rank = (el) => (mainEl !== document.body && mainEl.contains(el) ? 0 : chrome(el) ? 2 : 1);
+  seen.sort((x, y) => rank(x) - rank(y));
+  const dup = new Set();
+  for (const el of seen) {
+    if (elements.length >= maxEl) break;
     const ref = "e" + (elements.length + 1);
-    el.setAttribute("data-agent-ref", ref);
     const type = (el.getAttribute("type") || "").toLowerCase();
     let name = el.getAttribute("aria-label") || "";
     if (!name && el.id) {
@@ -70,21 +82,43 @@ export function readPage() {
     const item = { ref, tag: el.tagName.toLowerCase(), type, name: name.replace(/\s+/g, " ").trim().slice(0, 80) };
     if (el.tagName === "A" && el.href) item.href = el.href.slice(0, 120);
     if (type !== "password" && el.value) item.value = String(el.value).slice(0, 60);
+    const key = item.name + "|" + (item.href || "");
+    if (!item.name && !item.value) continue; // unnamed: useless to the model
+    if (dup.has(key)) continue; // same label and target repeated (e.g. four "all news" links)
+    dup.add(key);
+    el.setAttribute("data-agent-ref", ref);
     elements.push(item);
   }
   if (results) return { url: location.href, title: document.title, results, ...(next ? { next } : {}), elements };
-  const text = (document.body ? document.body.innerText : "").replace(/\s+/g, " ").trim();
+  const text = (mainEl ? mainEl.innerText : "").replace(/\s+/g, " ").trim();
   return { url: location.href, title: document.title, textLength: text.length, text: text.slice(0, 1200), elements };
 }
 
 // Plain text of the page, a window of it (used by the "read" tool).
 export function pageText(offset, limit) {
-  const text = (document.body ? document.body.innerText : "").replace(/\s+/g, " ").trim();
-  return { ok: true, total: text.length, offset, text: text.slice(offset, offset + limit) };
+  const m = document.querySelector("main,[role=main],#dp,#search,#main-content,#content");
+  const root = m && (m.innerText || "").trim().length > 300 ? m : document.body;
+  const text = (root ? root.innerText : "").replace(/\s+/g, " ").trim();
+  // Long link titles with their (tracking-free) urls, so notes can cite the exact product/article page.
+  const win = text.slice(offset, offset + limit);
+  const links = [], have = new Set();
+  let scanned = 0;
+  for (const a of root ? root.querySelectorAll("a[href]") : []) {
+    if (++scanned > 800 || links.length >= 40) break;
+    const t = (a.innerText || a.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+    if (t.length < 20 || !/^https?:/.test(a.href) || !win.includes(t.slice(0, 25))) continue; // only links whose title is in this window
+    let u;
+    try { u = new URL(a.href); } catch { continue; }
+    const h = u.origin + u.pathname.replace(/\/ref=.*$/, "") + (u.hostname.includes("youtube") ? u.search : "");
+    if (have.has(h)) continue;
+    have.add(h);
+    links.push({ t: t.slice(0, 70), h: h.slice(0, 140) });
+  }
+  return { ok: true, total: text.length, offset, text: win, links };
 }
 
 // click / type / press / scroll on elements tagged by readPage.
-export function applyAction(a) {
+export async function applyAction(a) {
   const find = (ref) => document.querySelector('[data-agent-ref="' + CSS.escape(String(ref || "")) + '"]');
   if (a.tool === "click") {
     const el = find(a.ref);
@@ -150,8 +184,22 @@ export function applyAction(a) {
     }
     if (!target) return { ok: true, result: "nothing scrollable in that direction (already at " + (dir > 0 ? "bottom" : "top") + ")" };
     const before = target.scrollTop;
-    const opts = { top: amount, left: 0, behavior: "instant" }; // instant, so smooth-scroll pages report the move
-    if (target === root) window.scrollBy(opts); else target.scrollBy(opts);
+    // Human-like scroll: a varied distance, eased in and out over ~0.5-1.4 s (a hidden tab cannot animate, so it jumps).
+    const dist = Math.round(amount * (0.8 + Math.random() * 0.3));
+    const dur = Math.min(1400, 450 + Math.abs(dist) * 0.9) * (0.9 + Math.random() * 0.2);
+    const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const by = (d) => { const o = { top: d, left: 0, behavior: "instant" }; if (target === root) window.scrollBy(o); else target.scrollBy(o); };
+    if (document.hidden) by(dist);
+    else await new Promise((done) => {
+      const t0 = performance.now(); let sent = 0;
+      const tick = (now) => {
+        const t = Math.min(1, (now - t0) / dur), y = Math.round(dist * ease(t));
+        if (y !== sent) { by(y - sent); sent = y; }
+        if (t < 1) requestAnimationFrame(tick); else done();
+      };
+      requestAnimationFrame(tick);
+      setTimeout(done, dur + 1500);
+    });
     const moved = Math.round(Math.abs(target.scrollTop - before));
     const total = target.scrollHeight - target.clientHeight;
     const pct = total > 0 ? Math.round((target.scrollTop / total) * 100) : 100;

@@ -5,7 +5,7 @@ import { state, cfg, baseUrl } from "./state.js";
 import { NUM_CTX, SYSTEM } from "./config.js";
 import { logEvent, clip } from "./logger.js";
 import { ui } from "./bus.js";
-import { pageLine, logText, notesText } from "./memory.js";
+import { pageLine, logText, notesText, pageBlock } from "./memory.js";
 
 // ---------- raw chat call ----------
 // json: ask for format=json. extra: Ollama `options`. top: top-level fields such as { think }.
@@ -16,6 +16,7 @@ export async function chat(messages, json, extra = {}, top = {}) {
     body: JSON.stringify({
       model: cfg.model.trim(),
       stream: false,
+      keep_alive: "30m", // keep the model loaded between steps and runs
       ...top,
       ...(json ? { format: "json" } : {}),
       options: { num_ctx: NUM_CTX, temperature: 0.3, ...extra },
@@ -62,7 +63,7 @@ function buildMessages(task, mem, page, lastCap, pct) {
     "\nNotes:\n" + (notesText(mem.notes) || "none") +
     "\nPages (never reopen; use read_section for unread sections):\n" + (mem.pages.map(pageLine).join("\n") || "none") +
     "\nRecent actions:\n" + logText(mem.log.slice(-6), lastCap) +
-    "\nPage: " + JSON.stringify(page) +
+    "\nPage: " + pageBlock(page) +
     "\nContext used: " + pct + "%" + (pct >= 75 ? " - nearly full, write the final report from your notes now" : "");
   return [{ role: "system", content: SYSTEM }, ...state.history, { role: "user", content: body }];
 }
@@ -124,19 +125,22 @@ export async function askModel(task, mem, page, think) {
 
 // ---------- helper model calls (no thinking, small outputs) ----------
 // Keep only the task-relevant facts of a text, so the raw text never has to stay in the prompt.
-export async function rememberFacts(mem, page, label, text) {
+export async function rememberFacts(mem, page, label, text, words = 60, links = []) {
   if (!text.trim()) return "";
   let facts = "";
+  const known = mem.notes.slice(-2).map((n) => n.text.slice(0, 250)).join(" | ");
   try {
     const data = await chat([{
       role: "user",
-      content: "Task: " + mem.task + "\nSource: " + page.title + " (" + label + ")\nText:\n" + text.slice(0, 3500) +
-        "\n\nList only the facts in this text that help with the task, in at most 60 words, plain text. If nothing helps, write: nothing relevant."
-    }], false, { num_predict: 220, temperature: 0.1 }, { think: false });
+      content: "Task: " + mem.task + "\nSource: " + page.title + " (" + label + ")\nText:\n" + text.slice(0, 6000) +
+        (links.length ? "\nLinks on the page (title -> url): " + links.map((l) => l.t + " -> " + l.h).join("; ") : "") +
+        (known ? "\nAlready noted (do not repeat): " + known : "") +
+        "\n\nList only the facts in this text that help with the task, in at most " + words + " words, plain text. For products, posts or other list items give one short line each with the key numbers, A price, rating or stat belongs to the item title that comes BEFORE it in the text, never the one after; the text may start in the middle of an item, so ignore a leading fragment without a title. Add the item's url from the links when one matches. If nothing new helps, write: nothing relevant."
+    }], false, { num_predict: Math.round(words * 4), temperature: 0.1 }, { think: false });
     facts = (data.message?.content || "").trim();
   } catch {}
   if (!facts) facts = text.slice(0, 300).replace(/\s+/g, " ");
-  mem.notes.push({ text: page.id + " " + label + ": " + facts.slice(0, 400), url: page.url });
+  mem.notes.push({ text: page.id + " " + label + ": " + facts.slice(0, words * 8), url: page.url });
   logEvent("extract", { page: page.id, label, facts: clip(facts, 500) });
   ui.addMsg("step", "📝 " + page.id + " " + label + " → " + facts.slice(0, 160));
   return facts;

@@ -101,6 +101,26 @@
     .step.err { color: var(--danger); border-left-color: var(--danger); }
     .step.err .tx { white-space: normal; }
 
+    /* tool-call cards */
+    .card {
+      align-self: stretch; cursor: pointer; padding: 9px 12px; border-radius: 14px; background: var(--surface);
+      border: 1px solid var(--line); display: grid; gap: 3px; transition: border-color .15s;
+    }
+    .card:hover { border-color: var(--quiet); }
+    .chead { display: flex; align-items: center; gap: 10px; }
+    .chip-ic { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--field); font-size: 13px; }
+    .ct { flex: 1; min-width: 0; font: 700 13px/1.3 var(--font-card); color: var(--ink); }
+    .cs { width: 16px; text-align: center; font-size: 13px; font-weight: 700; }
+    .cd { margin-left: 36px; font-size: 12px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .cd.err { color: var(--danger); }
+    .cx { display: none; margin: 6px 0 0 36px; padding: 8px 10px; border-radius: 10px; background: var(--field); font: 11px/1.45 var(--mono); color: var(--quiet); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+    .card.open .cx { display: block; } .card.open .cd { -webkit-line-clamp: unset; }
+    .card.running { border-color: var(--highlighter); }
+    .card.running .cs::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--highlighter); animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .card.ok .cs { color: var(--teal); } .card.ok .cs::before { content: "✓"; }
+    .card.bad { border-color: var(--danger); } .card.bad .cs { color: var(--danger); } .card.bad .cs::before { content: "✕"; }
+
     .thinking { align-self: flex-start; display: flex; gap: 5px; padding: 6px 10px; }
     .thinking i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink); animation: blink 1.2s infinite; }
     .thinking i:nth-child(2) { animation-delay: .2s; background: var(--violet); }
@@ -177,6 +197,7 @@
         <option value="always">Always think (slowest, most careful)</option>
         <option value="never">Never think (fastest)</option>
       </select></label>
+    <label class="chk"><span><input type="checkbox" id="watch"> Show the agent tab while it scrolls</span></label>
     <label class="chk"><span><input type="checkbox" id="sinkon"> Stream log to a local file</span>
       <input id="sinkurl" spellcheck="false" placeholder="http://127.0.0.1:8765/log"></label>
   </div>
