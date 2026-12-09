@@ -95,15 +95,10 @@ node tools/log-sink.js
 
 then tick *Stream log to a local file* in ⚙. Events are appended to `logs/agent.jsonl`.
 
-## Project layout
+## Architecture
 
-Plain ES modules, no build step. Start with [ARCHITECTURE.md](ARCHITECTURE.md): file map, dependency direction, how a
-run works, the tool table, memory and context management, and how to add a tool.
-
-```
-manifest.json   sidebar.html   icons/   fonts/   tools/log-sink.js
-src/  background  agent  tools  reader  llm  browser  page  sites  memory  logger  cards  markdown  bus  state  config  ui
-```
+Plain ES modules, no build step. See [ARCHITECTURE.md](ARCHITECTURE.md) for the file map, how a run works, the tool
+table, memory and context management, and how to add a tool.
 
 ## Contributing
 
