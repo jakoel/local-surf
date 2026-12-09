@@ -75,11 +75,17 @@ export function linkifyReport(report, notes, pageLinks = []) {
         let mm;
         while ((mm = rx.exec(out))) {
           const b = out[mm.index - 1] || " ", a = out[mm.index + mm[0].length] || " ";
+          if (b === "[") continue; // already a link (an earlier post with the same time label): look at the next occurrence
           if (!/[A-Za-z0-9]/.test(b) && !/[A-Za-z0-9]/.test(a)) { hit = mm; break; }
         }
       }
       for (let k = stamp ? 0 : words.length; k >= 3 && !hit; k--) { const cand = words.slice(0, k).join(" "); if (cand.length >= 12) hit = new RegExp(re(cand), "i").exec(out); }
       if (!hit) continue;
+      if (!stamp) { // the item already carries a link of its own (up to the next numbered item): do not add a second, possibly wrong one
+        const rest = out.slice(hit.index);
+        const next = rest.slice(1).search(/\n *[0-9]+[.)] /);
+        if (/https?:[/][/]/.test(next >= 0 ? rest.slice(0, next + 1) : rest)) continue;
+      }
       const before = out[hit.index - 1], after = out.slice(hit.index + hit[0].length, hit.index + hit[0].length + 2);
       if (before === "[" || after === "](") continue; // already a link
       out = out.slice(0, hit.index) + "[" + hit[0] + "](" + url + ")" + out.slice(hit.index + hit[0].length);

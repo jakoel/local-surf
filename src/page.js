@@ -101,6 +101,7 @@ export function readPage(opts = {}) {
     if (nx && nx.href) next = nx.href.slice(0, 160);
   }
 
+  for (const el of deepAll(document, '[data-agent-ref^="e"]')) el.removeAttribute("data-agent-ref"); // refs of the previous snapshot would otherwise point at the wrong element
   const nodes = deepAll(document, 'a,button,input,textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]');
   const elements = [];
   const maxEl = results ? 12 : 30;
@@ -167,6 +168,93 @@ export function readPage(opts = {}) {
   }
 }
 
+// Lists the filter and sort controls of the page (checkboxes, radios, toggles, facet links, <select>s), tagged f1, f2, ...
+// They are usually in a side panel outside the viewport, which the normal snapshot does not show.
+// opts.match: instead of listing everything, find the controls whose label contains that text (any case).
+export function listFilters(opts = {}) {
+  const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const deepAll = (root, sel) => {
+    const res = [...root.querySelectorAll(sel)];
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) res.push(...deepAll(el.shadowRoot, sel));
+    return res;
+  };
+  for (const el of deepAll(document, '[data-agent-ref^="f"]')) el.removeAttribute("data-agent-ref"); // earlier filter tags
+  const AREA = '[class*="filter" i],[id*="filter" i],[data-testid*="filter" i],[aria-label*="filter" i],[class*="refine" i],[id*="refine" i],[class*="facet" i],[id*="facet" i],aside,[role=complementary],fieldset,[role=group],[role=radiogroup]';
+  const NOT_A_FILTER = '[role=grid],table,[class*="calendar" i],[class*="datepicker" i],[class*="date-picker" i],[data-testid*="calendar" i],[data-testid*="datepicker" i]'; // date pickers are made of checkbox-like cells
+  const CTRL = 'input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch],[role=menuitemcheckbox],[aria-checked],[aria-pressed]';
+  const stateOf = (el) => {
+    if (el.tagName === "INPUT" && /^(checkbox|radio)$/.test(el.type)) return !!el.checked;
+    const a = el.getAttribute("aria-checked") ?? el.getAttribute("aria-pressed") ?? el.getAttribute("aria-selected");
+    if (a !== null) return a === "true";
+    const cls = String(el.className || "") + " " + [...el.querySelectorAll("*")].slice(0, 6).map((c) => String(c.className || "")).join(" ");
+    return /(^|[ _-])(checked|selected|active)([ _-]|$)/i.test(cls) && !/unchecked|unselected/i.test(cls);
+  };
+  const labelOf = (el) => {
+    let t = el.getAttribute("aria-label") || "";
+    if (!t && el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t = l.innerText; }
+    if (!t) { const l = el.closest("label"); if (l) t = l.innerText; }
+    if (!t) t = el.innerText || el.getAttribute("title") || el.getAttribute("value") || "";
+    if (!t && el.parentElement) t = el.parentElement.innerText;
+    for (let i = 0; i < 2 && /%[0-9A-Fa-f]{2}/.test(t); i++) { try { t = decodeURIComponent(t); } catch { break; } } // some sites URL-encode labels (twice)
+    return clean(t).replace(/^Apply (the )?/i, "").replace(/ filter to narrow results$/i, "").slice(0, 70);
+  };
+  const groupOf = (el) => {
+    for (let n = el, d = 0; n && d < 9; n = n.parentElement || (n.getRootNode() && n.getRootNode().host), d++) {
+      const prev = n.previousElementSibling;
+      if (prev && (/^(H[1-6]|LEGEND|SUMMARY)$/.test(prev.tagName) || prev.getAttribute("role") === "heading")) return clean(prev.innerText).slice(0, 40);
+      const h = n.querySelector(":scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > h5,:scope > legend,:scope > summary,:scope > [role=heading]");
+      if (h) return clean(h.innerText).slice(0, 40);
+      const al = d > 0 && n.getAttribute && n.getAttribute("aria-label");
+      if (al) return clean(al).slice(0, 40);
+    }
+    return "Filters";
+  };
+  const find = !!opts.match;
+  const want = String(opts.match || "").toLowerCase().trim();
+  const MAXC = find ? 300 : 70;
+  const groups = new Map(), areaGroups = new Set(), all = [], seen = new Set();
+  let nref = 0;
+  const add = (el, kind) => {
+    if (nref >= MAXC || seen.has(el)) return;
+    if (el.closest(NOT_A_FILTER)) return;
+    const label = labelOf(el);
+    if (label.length < 2 || /^(filters?|skip to.*)$/i.test(label)) return;
+    seen.add(el);
+    const g = groupOf(el);
+    if (!find && (groups.get(g) || []).length >= 14) return;
+    const ref = "f" + (++nref);
+    el.setAttribute("data-agent-ref", ref);
+    const on = kind === "select" ? false : stateOf(el);
+    all.push({ ref, label, group: g, on });
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push((on ? "[x] " : "[ ] ") + ref + " " + label);
+    if (el.closest(AREA)) areaGroups.add(g);
+  };
+  // 1. real checkbox-like controls; 2. links and buttons that act as facets inside a filter-looking area
+  for (const el of deepAll(document, CTRL)) add(el, "ctrl");
+  for (const el of deepAll(document, "a[href],button")) {
+    if (seen.has(el)) continue;
+    const area = el.closest(AREA);
+    if (!area || !/filter|refine|facet/i.test((area.className || "") + " " + (area.id || "") + " " + (area.getAttribute("data-testid") || "") + " " + (area.getAttribute("aria-label") || ""))) continue;
+    if (clean(el.innerText).length > 60) continue;
+    if (el.querySelector('[class*="checkbox" i],[class*="check" i]') || /checkbox|facet|filter|refine/i.test(el.className + " " + (el.getAttribute("aria-label") || "")) || /[?&](rh|refinements?|filter|f|facet)[a-z_]*=/i.test(el.getAttribute("href") || "")) add(el, "link");
+  }
+  if (find) return { matches: all.filter((o) => o.label.toLowerCase().includes(want)).slice(0, 8), count: nref };
+  // filter-looking groups first, then the rest
+  const order = [...groups.keys()].sort((x, y) => (areaGroups.has(y) ? 1 : 0) - (areaGroups.has(x) ? 1 : 0));
+  const lines = order.map((g) => "[" + g + "] " + groups.get(g).join(" | "));
+  const selects = [];
+  for (const s of deepAll(document, "select")) {
+    if (seen.has(s) || nref >= 90) continue;
+    seen.add(s);
+    const ref = "f" + (++nref);
+    s.setAttribute("data-agent-ref", ref);
+    const name = labelOf(s) || s.getAttribute("name") || "select";
+    selects.push(ref + " " + name.slice(0, 30) + " = " + clean(s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : "") + " {" + [...s.options].slice(0, 12).map((o) => clean(o.text).slice(0, 28)).join(" | ") + "}");
+  }
+  return { filters: lines.join("\n").slice(0, 3200), selects: selects.join("\n").slice(0, 1200), count: nref };
+}
+
 // click / type / press / scroll on elements tagged by readPage.
 export async function applyAction(a) {
   // looks inside open shadow roots too (web components such as Reddit's)
@@ -177,6 +265,37 @@ export async function applyAction(a) {
     return null;
   };
   const find = (ref) => deepFind(document, '[data-agent-ref="' + CSS.escape(String(ref || "")) + '"]');
+  if (a.tool === "filter") { // tick or untick one filter found by `filters`
+    const el = find(a.ref);
+    if (!el) return { ok: false, error: "no filter " + a.ref + " (call filters first, then use its f-refs)" };
+    const stateOf = (e) => {
+      if (e.tagName === "INPUT" && /^(checkbox|radio)$/.test(e.type)) return !!e.checked;
+      const v = e.getAttribute("aria-checked") ?? e.getAttribute("aria-pressed") ?? e.getAttribute("aria-selected");
+      if (v !== null) return v === "true";
+      const cls = String(e.className || "") + " " + [...e.querySelectorAll("*")].slice(0, 6).map((c) => String(c.className || "")).join(" ");
+      return /(^|[ _-])(checked|selected|active)([ _-]|$)/i.test(cls) && !/unchecked|unselected/i.test(cls);
+    };
+    const want = a.on !== false;
+    if (stateOf(el) === want) return { ok: true, result: "already " + (want ? "ON" : "OFF") + ", nothing to do" };
+    el.scrollIntoView({ block: "center" });
+    el.click();
+    if (el.tagName === "A") return { ok: true, result: "clicked the filter link; the page is reloading with it applied" }; // a link navigates: do not wait inside the page
+    await new Promise((r) => setTimeout(r, 500));
+    const now = stateOf(el);
+    return { ok: true, result: "clicked; the filter is now " + (now ? "ON" : "OFF") + (now === want ? "" : " (unclear: check the page text)") };
+  }
+  if (a.tool === "select") { // choose an option of a <select> (sort order, price range, ...)
+    const el = find(a.ref);
+    if (!el || el.tagName !== "SELECT") return { ok: false, error: "no <select> " + a.ref + " (call filters first)" };
+    const want = String(a.value || "").toLowerCase().trim();
+    const opts = [...el.options];
+    const opt = opts.find((o) => o.text.trim().toLowerCase() === want) || opts.find((o) => o.text.toLowerCase().includes(want));
+    if (!opt) return { ok: false, error: "no option matching " + JSON.stringify(a.value) + "; options: " + opts.slice(0, 15).map((o) => o.text.trim()).join(" | ") };
+    el.value = opt.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true, result: "selected " + opt.text.trim() };
+  }
   if (a.tool === "click") {
     const el = find(a.ref);
     if (!el) return { ok: false, error: "no element " + a.ref };

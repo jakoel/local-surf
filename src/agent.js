@@ -121,7 +121,7 @@ export async function runAgent(task) {
     const sig = a.tool + JSON.stringify({ ...a, tool: undefined }) + String(r.ok ? r.result : r.error).slice(0, 60);
     sigs.push(sig);
     looping = sigs.slice(-8).filter((x) => x === sig).length >= 3;
-    if (sigs.length >= 6 && sigs.slice(-6).every((x) => x === sig)) { // six identical actions with identical results: stuck, answer from what we have
+    if (sigs.slice(-12).filter((x) => x === sig).length >= 6) { // the same action with the same result six times in the last twelve steps: stuck, answer from what we have
       logEvent("aborted", { reason: "same action and result 6 times" });
       ui.addMsg("step err", "✕ stuck repeating one action, writing the answer from what was gathered");
       await finishForced(mem, "stuck");

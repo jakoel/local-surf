@@ -6,7 +6,7 @@ import { rememberFacts } from "./llm.js";
 import { openMany, readSection } from "./reader.js";
 import { inTab, navigate, goBack, currentUrl, sleep, pageHint } from "./browser.js";
 import { addNote } from "./sites.js";
-import { readPage, applyAction } from "./page.js";
+import { readPage, applyAction, listFilters } from "./page.js";
 
 const READ_WINDOW = 6000;  // chars of page text per `read`
 const READ_OVERLAP = 250;  // start a little early so an item cut by the window keeps its title
@@ -67,23 +67,47 @@ async function read(a, mem) {
   return { ok: true, result: "text[" + r.offset + "/" + r.total + "]: " + r.text + tail };
 }
 
+// Lists the page's filters and sort menus, including the ones in side panels that the snapshot does not show.
+async function filtersTool() {
+  const r = await inTab(listFilters);
+  if (!r.count) return { ok: true, result: "no filter or sort controls found on this page" };
+  const parts = [];
+  if (r.filters) parts.push('Filters ([x] = on). Tick or untick with {"tool":"filter","ref":"f3","on":true}:\n' + r.filters);
+  if (r.selects) parts.push('Menus. Choose with {"tool":"select","ref":"f9","value":"Price: Low to High"}:\n' + r.selects);
+  return { ok: true, result: parts.join("\n") };
+}
+
 // click / type / press / scroll run inside the page. Clicks report whether anything changed, so the model does not loop.
 async function pageAction(a) {
   if (a.tool === "scroll" && cfg.watch && state.agentTabId) {
     try { await api.tabs.update(state.agentTabId, { active: true }); } catch {} // a hidden tab cannot animate its scroll
   }
   const probe = async () => (await textWindow(0, 400)).text;
-  const before = a.tool === "click" ? await probe().catch(() => "") : "";
+  const changes = a.tool === "click" || a.tool === "filter" || a.tool === "select"; // actions after which the page content should change
+  const before = changes ? await probe().catch(() => "") : "";
   const r = await inTab(applyAction, [a]);
-  if (a.tool === "click") {
-    await sleep(1200);
+  if (changes) {
+    await sleep(a.tool === "click" ? 1200 : 2200); // filters reload the results: give them time
     if (r.ok) {
       const after = await probe().catch(() => "");
-      r.result = after !== before ? "ok, the page content changed" : "ok, but nothing visibly changed (do not repeat this click)";
+      if (a.tool === "click") r.result = after !== before ? "ok, the page content changed" : "ok, but nothing visibly changed (do not repeat this click)";
+      else r.result = r.result + (after !== before ? "; the results changed, read them now" : "; the page text has not changed yet (results may still be loading: read again)");
     }
   }
   if (a.tool === "scroll") await sleep(450); // let lazy content load
   return r;
+}
+
+// `ref` is normally an f-ref from `filters`, but models also send the filter's name ("Very good"): look it up then.
+async function filterTool(a) {
+  let ref = String(a.ref ?? a.label ?? a.name ?? "");
+  if (!/^f[0-9]+$/.test(ref)) {
+    const r = await inTab(listFilters, [{ match: ref }]);
+    const found = (r.matches || []).slice().sort((x, y) => x.label.length - y.label.length); // the shortest label is the closest match
+    if (!found.length) return { ok: false, error: 'no filter matching "' + ref + '" on this page; call filters to see what exists' };
+    ref = found[0].ref;
+  }
+  return pageAction({ ...a, tool: "filter", ref });
 }
 
 const HANDLERS = {
@@ -94,6 +118,7 @@ const HANDLERS = {
   read,
   open_many: (a, mem) => openMany(a.urls, mem),
   read_section: (a, mem) => readSection(a, mem),
+  filters: filtersTool, filter: filterTool, select: pageAction,
   click: pageAction, type: pageAction, press: pageAction, scroll: pageAction
 };
 

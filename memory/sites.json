@@ -43,7 +43,8 @@
     "Search: https://www.amazon.com/s?k=<query>. Cheapest: &s=price-asc-rank; newest: &s=date-desc-rank. Do NOT use &s=review-rank: it floats unrelated items with few ratings (cables for a hub search)",
     "For best rated keep the default order and prefer items with 1,000+ ratings and 4.5+ stars",
     "No <main> element: cards read title, rating, then price (a price belongs to the title BEFORE it). Product pages are /dp/<ASIN>; drop everything after the ASIN",
-    "Prices and delivery depend on the Deliver-to country"
+    "Prices and delivery depend on the Deliver-to country",
+    "Narrow results with the filter tool by name, e.g. {\"tool\":\"filter\",\"ref\":\"Free Shipping\",\"on\":true}, then read"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -55,7 +56,6 @@
   "aliexpress.com": {
    "name": "AliExpress",
    "tips": [
-    "Search by url, not the search box (typing failed): https://www.aliexpress.com/w/wholesale-<query words joined by dashes>.html",
     "Product pages are /item/<id>.html: cut the link at '?' (tracking parameters follow). Prices show in US $"
    ],
    "verified": "2026-12-09",
@@ -164,13 +164,14 @@
    "name": "eBay",
    "tips": [
     "Search: https://www.ebay.com/sch/i.html?_nkw=<query>. Cheapest first: &_sop=15; ending soonest: &_sop=1. Item pages are /itm/<id>",
+    "Cheapest-first (&_sop=15) floats accessories (keycaps, stands). First narrow to the real product with the category menu: filters, then select it (e.g. {\"tool\":\"select\",\"ref\":\"f71\",\"value\":\"Keyboards & Keypads\"}), then sort",
     "Prices show in your local currency (not always USD)"
    ],
    "verified": "2026-12-09",
    "test": {
-    "task": "Search ebay.com for 'mechanical keyboard' cheapest first and list 3 listings with prices.",
+    "task": "Search ebay.com for 'mechanical keyboard', narrow to actual keyboards (not parts or accessories) with the category filter, and list 3 listings with prices.",
     "expect": "[0-9]",
-    "expectUrl": "_sop=15"
+    "expectUrl": "ebay.com/sch"
    }
   },
   "google.com": {
@@ -183,6 +184,46 @@
     "task": "Use Google to find the official website of the Rust programming language.",
     "expect": "rust-lang.org",
     "expectUrl": "google.com/search"
+   }
+  },
+  "booking.com": {
+   "name": "Booking.com",
+   "verified": "2026-12-09",
+   "tips": [
+    "Prices appear only when dates are set: navigate https://www.booking.com/searchresults.html?ss=<city>&checkin=<YYYY-MM-DD>&checkout=<YYYY-MM-DD>&group_adults=2&no_rooms=1 (without dates every price is missing)",
+    "Narrow results with the filter tool by name, e.g. {\"tool\":\"filter\",\"ref\":\"Very good: 8+\",\"on\":true}; then read. The date calendar is not a filter list",
+    "Hotel pages are /hotel/<cc>/<slug>.html"
+   ],
+   "test": {
+    "task": "On booking.com search hotels in Paris for 2 adults from 2026-12-18 to 2026-12-20, apply the 'Very good: 8+' review score filter and list 3 hotels with their prices.",
+    "expect": "[0-9],?[0-9]{3}|[$€₪]",
+    "expectUrl": "checkin="
+   }
+  },
+  "yelp.com": {
+   "name": "Yelp",
+   "verified": "2026-12-09",
+   "tips": [
+    "Search by url: https://www.yelp.com/search?find_desc=<query>&find_loc=<city>; add &sortby=rating (best rated) or &sortby=review_count",
+    "Sorting by rating can float places with few reviews: prefer ones with 100+ reviews"
+   ],
+   "test": {
+    "task": "On yelp.com find the 3 top rated pizza places in New York with their ratings and review counts.",
+    "expect": "[0-9][.][0-9]",
+    "expectUrl": "yelp.com/search"
+   }
+  },
+  "tripadvisor.com": {
+   "name": "Tripadvisor",
+   "verified": "2026-12-09",
+   "tips": [
+    "Do NOT use tripadvisor.com/Search?q=: it renders no results. City restaurant lists are https://www.tripadvisor.com/Restaurants-g<geoId>-<City>.html (Rome is g187791); for another city find its page through a Google site:tripadvisor.com search",
+    "Ratings read 'N.N of 5 bubbles'; each place links to /Restaurant_Review-g<geo>-d<id>-Reviews-<name>.html"
+   ],
+   "test": {
+    "task": "On tripadvisor.com find the 3 top restaurants in Rome with their ratings.",
+    "expect": "[0-9][.][0-9]",
+    "expectUrl": "Restaurants-g187791"
    }
   }
  }
