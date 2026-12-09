@@ -1,64 +1,70 @@
 # TODO
 
-Ideas and follow-ups, roughly in priority order. Add a line when something comes up; remove it when it ships.
+State at commit `09116c9` (2026-12-09). History and the reasoning behind each past change live in `LEARNINGS.md`; this file is only what is still to do, most important first.
 
-## Benchmark
+**How to measure any change** (the loop in `LEARNINGS.md`):
+`node tools/bench.js --runs 3 --label <name>` (dev set) and `--set holdout` (never tune against it), then `node tools/failure-trend.js` and `node tools/failures.js`. Compare pass rate, mean steps, mean prompt tokens and tool failures with the previous label. Keep a change only if it helps; write what you learned in `LEARNINGS.md`.
 
-- [x] Selection check compared: baseline 28/33, new code 29/33 (check off), 27/33 (check on, never fired). Off by default. Try a different verifier model (the machine has qwen3.8-27b) before dropping it.
-- [ ] q3-compare (two GitHub repos): loops 30 steps when a page outline hides the fact. Added task-word stars on outlines and a 12-step no-progress stop: re-measure.
-- [x] q4-hn-top3 is ambiguous ("top" = page order or most points): benchmark accepts both. Do not teach the agent a reading.
-- [ ] Run the holdout set (`node tools/bench.js --set holdout`) once the tool-level changes settle, to measure generalisation; never tune against it.
-- [ ] Grow the benchmark: more questions, harder multi-source research, exact-value checks for more sites.
+**Last known numbers:** dev 33/33 and holdout 24/24 (round 5, before `find`); with `find`/`outline` 53/57; list pages (holdout) 10/12 best, 8/12 with the completeness gate on. Comparison questions about 12 s and 4 steps.
 
-## Selection and lookup
+---
 
-- [ ] Lobsters top 3 with scores fails 0/3 and Ask HN is 2/3-3/3: the model notes 3 first-screen items by hand and ranks only those, or opens the wrong page. A soft nudge was ignored. Options: block finishing until one more read/find/rank, `reasoning: always` for ranking tasks, a stronger model. Measure on the holdout list set.
+## 1. Ranking from lists the agent has only partly seen (biggest open problem)
 
-- [ ] Holdout lists (lobste.rs, Stack Overflow by votes, Ask HN, HN most points): round 9 gave 6/12 with strict checkers; re-run with the fixed checkers and the coverage gate. If it passes there as well as on Reddit, the generic parts hold.
-- [ ] Replace the attribute noise name list with a variance rule: keep an attribute only if its value differs across sibling elements of the same tag (score varies, telemetry does not).
+Symptom: "top 3 posts with their points/scores" on Lobsters fails 0/3, Ask HN 2-3/3, Reddit feeds vary (the same pcmasterrace task took 13 steps once and 19 steps, partial, another time). The model notes 3 first-screen items by hand, or ranks only the first six items, or opens the wrong page.
 
-- [x] Round 8 (find/outline): comparison questions 3/3 in 12 s and 4 steps (were 0/3 at 82 s, 14 steps). Overall 53/57. Open: q4 hacker-news top 3 (model answers from the first screen, 0/3), h2 run 2 release tag mismatch (a tag published during the run?).
+- [ ] A soft nudge ("you have seen 38% of this page") was ignored (gate in `src/verify.js`, OFF by default). Try a stronger form: block `finish` until one more `read`, `find` or `rank` has run. Measure the extra step on simple tasks.
+- [ ] Try `reasoning: always` for ranking tasks only (cost: 10-40 s per reasoning call) and compare accuracy.
+- [ ] Try a different or stronger model for these tasks (the machine has `batiai/qwen3.8-27b:iq4`); also as the verifier for `src/verify.js`.
+- [ ] Ambiguity ("top" = page order or most points): do not teach the agent one reading. Instead have the report state in one line which reading it used, so the user can correct it. Benchmark checkers already accept both.
+- [ ] Reddit variance: run the pcmasterrace task 5+ times to see the real spread; check that the "no new matches" message from `find` stops the repeated-find loop.
+- [ ] Structured notes (title, value, url) so more of a ranked report can be built by code from sorted data, not retyped by the model.
+- [ ] Consider auto-running a cheap `find` for the task's keywords on arrival at a page.
 
-- [ ] Measure `find` / `outline`: do steps and prompt tokens per question drop against round 6 (54/57)? Does the agent use `find` for single facts? Check `bench.js` mean prompt tokens.
-- [ ] If `find` works, consider auto-running a cheap find for task keywords on arrival at a page.
+## 2. Page understanding
 
-- [ ] Re-measure q3-compare / h3-compare after `glance` (round 6: q3 0/3 with 14 steps, h3 3/3 with 13 steps); the aim is fewer steps, not only passes.
+- [ ] **Attribute noise filter:** replace the name list (`telemetry|bundle|event|source|...`) and the identifier rule with a variance rule: keep a custom-element attribute only if its value differs across sibling elements of the same tag (a score varies, a telemetry id does not). The current constants were tuned on one site.
+- [ ] **Visual salience.** The agent reads document order; people read what is big, bold and central.
+  - Score elements by area, distance from the viewport centre, font size relative to the page median, weight.
+  - Use it to rank the 30 elements in the page view, to find the main content as the largest central block, and to rank filters.
+  - Mark large or bold blocks in the page text (`## Top story ...`).
+  - Cap the work to a few hundred nodes; measure with and without it on news and shop sites.
+- [ ] **Required inputs:** Booking shows no prices without dates. Teach the agent to notice a missing required input (dates, location) instead of reporting "price not shown".
+- [ ] **Filters:** `filters` / `filter` verified on Amazon and Booking, `select` on an eBay category menu. Still to check: price sliders, "show more" lists, dropdown facets, date pickers.
+- [ ] The search-results adapter in `page.readPage` (Google/DuckDuckGo result unwrapping and card selectors) is the one deliberate site-specific part of `src/`; replace it with a general result detector if it breaks.
 
-- [ ] Measure the `rank` tool on the benchmark (dev) and the holdout set: does the model call it for best / cheapest / most tasks, and does it help?
-- [ ] Structured notes (title, value, url) so more of the report can be built by code from sorted data.
+## 3. Acting on pages
 
-## Page understanding
+- [ ] A confirmation step before actions that change something on a site (post, comment, upvote, buy). Required before writing any "acting" guide or the Reddit comment/upvote use case.
+- [ ] Remote tasks: keep them read-only unless explicitly allowed.
 
-- [ ] **Visual salience.** The agent reads document order only; people read what is big, bold and central.
-  - Score each element by area, distance from the viewport centre, font size relative to the page median, and weight.
-  - Use it to (1) rank the 30 elements in the page view, (2) find the main content as the largest central block when there is no `<main>` (Amazon, ynet), (3) rank filters by prominence.
-  - Mark large or bold text blocks in the page text (for example `## Top story ...`) so "top headlines" or "the price" is easier to find.
-  - Cap the work to a few hundred nodes (headings, links, large text blocks) to stay in tens of milliseconds.
-  - Measure with and without it on news and shop sites (like the guides control run) and keep it only where it helps.
-  - Build it after the filter tools are verified, so the two changes can be measured separately.
+## 4. Site guides (`memory/sites.json`)
 
-## Filters and acting on pages
+Policy: facts about how a site is built only (URL patterns, where things are, required inputs, known blocks). No answers, interpretations, task steps or tool advice.
 
-- [x] Verified `filters` / `filter` on Amazon ("Free Shipping") and Booking ("Very good: 8+"). Still to check: `select` (sort menus) and other filter styles (price sliders, dropdown facets, "show more" lists).
-- [ ] Required inputs: Booking shows no prices without dates. Teach the agent to notice a missing required input (dates, location) instead of reporting "price not shown".
-- [ ] Confirmation step before actions that change things on a site (post, comment, upvote, buy). Needed before shipping "acting" guides.
-
-## Site guides (`memory/sites.json`)
-
-- [ ] Run the audit loop (`node tools/audit.js`) on the audit list (aliexpress.com, x.com) and on eBay after the new category tip; record lessons in `LEARNINGS.md`.
-
-- [x] Guides written for Booking (dates in the url + filter by name), Yelp (search url + sortby) and Tripadvisor (not /Search; city list pages). Run `node tools/verify-guides.js booking.com,yelp.com,tripadvisor.com` after a reload to confirm.
-- [ ] Only add a guide where the control run (`SURF_NO_GUIDES=1 node tools/verify-guides.js`) fails or is slow; compare with the control before keeping it.
-- [ ] Trim the 13 existing guides to the tips that changed an outcome (most only repeated what the model already knew).
+- [ ] Re-run the audit (`node tools/audit.js aliexpress.com,x.com`) on the audit list and on eBay; AliExpress and X were fine, eBay still returns accessories when sorted cheapest first.
+- [ ] Trim guides to the tips that changed an outcome (control run: most only repeated what the model knows).
+- [ ] Add a guide only where the control run (`SURF_NO_GUIDES=1 node tools/verify-guides.js`) fails or is slow.
 - [ ] Re-verify guides periodically (`node tools/verify-guides.js`); sites change.
+- [ ] The agent's own saved tips: review `GET /api/sites` now and then; promote good ones into `memory/sites.json`.
 
-## Reports and links
+## 5. Benchmark
 
-- [ ] CNN: items 2 and 3 have no links. YouTube links keep tracking parameters. Guardian: a link wraps only part of a title.
-- [ ] eBay "cheapest first" returns accessories (stands, keycaps) for "keyboard": add a category hint or filter.
+- [ ] Grow it: more list/ranking questions on non-Reddit sites, harder multi-source research, exact-value checks for more sites.
+- [ ] Run each question 5+ times: results vary a lot between close runs.
+- [ ] Keep the dev/holdout split honest: a failure fixed only by something site-specific is overfitting.
+- [ ] Re-measure after any prompt or tool change: tool failures per run should stay near zero (the benchmark prints them).
 
-## Architecture
+## 6. Reports and links
+
+- [ ] CNN: items 2 and 3 have no links. YouTube links keep tracking parameters. The Guardian: a link wraps only part of a title.
+- [ ] Prices come in the visitor's currency (ILS); say so in the report when a currency is not USD.
+
+## 7. Architecture and project
 
 - [ ] Move the agent loop to the background script so remote control works with the sidebar closed.
-- [ ] Optional: seed guides loaded from a `memory/` folder per site (one file per domain) if the single JSON gets unwieldy.
-- [ ] Telegram bot on top of the bridge (user-ID allowlist).
+- [ ] Telegram bot on top of the bridge (user-id allowlist).
+- [ ] Optional: one guide file per site under `memory/` if the single JSON gets unwieldy.
+- [ ] Add a `LICENSE` (needed before outside contributions) and a screenshot to the README.
+- [ ] The add-on id is still `page-agent@localhost`; renaming it resets saved settings, so do it deliberately.
+- [ ] After the next reload run one sanity pass (a few simple tasks plus the list questions): the committed state has the completeness gate and the selection check OFF, and that exact state has not been run live yet.
