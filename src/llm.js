@@ -6,7 +6,7 @@ import { NUM_CTX, SYSTEM } from "./config.js";
 import { logEvent, clip } from "./logger.js";
 import { ui } from "./bus.js";
 import { pageLine, logText, notesText, pageBlock } from "./memory.js";
-import { guideText, siteKey, notesFor, addNote } from "./sites.js";
+import { guideKeys, guideBlock, siteKey, notesFor, addNote, isConcreteTip } from "./sites.js";
 
 // ---------- raw chat call ----------
 // json: ask for format=json. extra: Ollama `options`. top: top-level fields such as { think }.
@@ -64,13 +64,14 @@ function showCtx(pct) {
 
 // ---------- prompt ----------
 function buildMessages(task, mem, page, lastCap, pct) {
+  const guides = guideBlock(guideKeys(task, page.url));
   const body =
     "Task: " + task +
     "\nToday: " + new Date().toISOString().slice(0, 10) +
+    (guides ? "\n" + guides : "") +
     (mem.summary ? "\nProgress summary: " + mem.summary : "") +
     "\nNotes:\n" + (notesText(mem.notes) || "none") +
     "\nPages (never reopen; use read_section for unread sections):\n" + (mem.pages.map(pageLine).join("\n") || "none") +
-    (guideText(page.url) ? "\n" + guideText(page.url) : "") +
     "\nRecent actions:\n" + logText(mem.log.slice(-6), lastCap) +
     "\nPage: " + pageBlock(page) +
     (mem.idle >= 4 && mem.notes.length ? "\nNo new information in the last " + mem.idle + " steps: if the Notes already answer the task, finish now." : "") +
@@ -113,7 +114,13 @@ export async function askModel(task, mem, page, think) {
     pct = Math.round(estTokens(msgs) / NUM_CTX * 100);
   }
   const t0 = performance.now();
-  const data = await chat(msgs, true, {}, { think: !!think });
+  // Generation is capped: a thinking call once ran 13,500 tokens (212 s) and returned nothing. If that happens, ask again without thinking.
+  let data = await chat(msgs, true, { num_predict: think ? 4096 : 3000 }, { think: !!think });
+  if (think && !(data.message?.content || "").trim()) {
+    logEvent("think_fallback", { ms: Math.round(performance.now() - t0), gen_tokens: data.eval_count });
+    think = false;
+    data = await chat(msgs, true, { num_predict: 3000 }, { think: false });
+  }
   const real = data.prompt_eval_count || 0;
   if (real > 200) { // learn the true chars-per-token ratio so the context meter and auto-summary stay accurate
     state.charsPerToken = Math.min(6, Math.max(2.5, state.charsPerToken * 0.5 + (msgChars(msgs) / real) * 0.5));
@@ -122,7 +129,7 @@ export async function askModel(task, mem, page, think) {
   const content = data.message?.content || "";
   logEvent("model", {
     ms: Math.round(performance.now() - t0), think: !!think, prompt_tokens: data.prompt_eval_count, cached_tokens: data.prompt_eval_cached_count,
-    gen_tokens: data.eval_count, ctx_pct: state.ctxPct, chars_per_token: +state.charsPerToken.toFixed(2),
+    guides: guideKeys(task, page.url), gen_tokens: data.eval_count, ctx_pct: state.ctxPct, chars_per_token: +state.charsPerToken.toFixed(2),
     thinking: clip(data.message?.thinking, 6000), output: clip(content, 3000), prompt: clip(msgs[msgs.length - 1].content, 4000)
   });
   try {
@@ -149,7 +156,7 @@ export async function rememberFacts(mem, page, label, text, words = 60, links = 
         "\n\nList only the facts that help with the task, one short line each, in at most " + words + " words, plain text. " +
         "For posts, products or other list items write one line per item: [time or date if shown] author or title: key content and numbers. Keep timestamps, they show which items are newest. " +
         "A price, rating or stat belongs to the item title BEFORE it in the text, never the one after; the text may start in the middle of an item, so ignore a leading fragment without a title. " +
-        "Add the item's url from the links when one matches. If nothing new helps, write: nothing relevant."
+        "Add the item's url from the links when one matches. Use only numbers and facts that appear in the text; when a requested value (score, price, count, date) is not shown, write 'not shown' and never guess. If nothing new helps, write: nothing relevant."
     }], false, { num_predict: Math.round(words * 4), temperature: 0.1 }, { think: false });
     facts = (data.message?.content || "").trim();
   } catch (e) { if (e.stopped) throw e; }
@@ -160,7 +167,7 @@ export async function rememberFacts(mem, page, label, text, words = 60, links = 
   if (!fresh.length) { logEvent("extract", { page: page.id, label, facts: "(nothing new)" }); return ""; }
   fresh.forEach((l) => mem.seen.add(norm(l)));
   facts = fresh.join("\n");
-  mem.notes.push({ text: page.id + " " + label + ": " + facts.slice(0, words * 8), url: page.url });
+  mem.notes.push({ text: page.id + " " + label + ": " + facts.slice(0, words * 8), lines: fresh, url: page.url });
   logEvent("extract", { page: page.id, label, facts: clip(facts, 500) });
   ui.addMsg("step", "📝 " + page.id + " " + label + " → " + facts.slice(0, 160));
   return facts;
@@ -202,6 +209,7 @@ export async function reflectOnSite(mem, url) {
   for (const line of text.split("\n")) {
     const tip = line.replace(/^[-*0-9.) ]+/, "").trim();
     if (!tip || /^none\b/i.test(tip)) continue;
+    if (!isConcreteTip(tip)) continue; // keep only tips with a url part, parameter, offset or selector; generic advice changes nothing
     if (addNote(url, tip)) ui.addMsg("step", "🧭 saved a tip for " + key + ": " + tip.slice(0, 140));
   }
 }

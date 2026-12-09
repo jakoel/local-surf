@@ -1,0 +1,189 @@
+{
+ "version": 1,
+ "sites": {
+  "reddit.com": {
+   "name": "Reddit",
+   "tips": [
+    "Top posts: navigate https://www.reddit.com/r/<sub>/top/?t=day (t=week, month, year, all). Search: https://www.reddit.com/search/?q=<query>&sort=top&t=month",
+    "Post cards show score=N and comment-count=N in the page text; post links look like /r/<sub>/comments/<id>/<slug>/",
+    "open_many shows only the first ~3 posts (lazy loading): for 5 or more use navigate, read, then scroll and read again (do not scroll before the first read)"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "On Reddit show the top 5 posts of the day in r/LocalLLaMA with their scores.",
+    "expect": "[0-9]{2,}",
+    "expectUrl": "top/[?]t=day"
+   }
+  },
+  "x.com": {
+   "name": "X (Twitter)",
+   "tips": [
+    "Profile: https://x.com/<handle>. Latest posts for a search: https://x.com/search?q=<query>&f=live (f=top for popular)",
+    "Posts do not render in background tabs: use navigate in the main tab, never open_many",
+    "Text reads '<name> @handle · <age>', the post, then its stats; a pinned post comes first. Old posts unload while scrolling: read after each scroll"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "Show the 3 latest posts from the X account @NASA.",
+    "expect": "NASA",
+    "expectUrl": "x.com/NASA"
+   },
+   "aliases": [
+    "twitter",
+    "tweet",
+    "tweets",
+    "x account",
+    "x post",
+    "on x"
+   ]
+  },
+  "amazon.com": {
+   "name": "Amazon",
+   "tips": [
+    "Search: https://www.amazon.com/s?k=<query>. Cheapest: &s=price-asc-rank; newest: &s=date-desc-rank. Do NOT use &s=review-rank: it floats unrelated items with few ratings (cables for a hub search)",
+    "For best rated keep the default order and prefer items with 1,000+ ratings and 4.5+ stars",
+    "No <main> element: cards read title, rating, then price (a price belongs to the title BEFORE it). Product pages are /dp/<ASIN>; drop everything after the ASIN",
+    "Prices and delivery depend on the Deliver-to country"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "Search amazon.com for 'usb-c hub' and list the 3 best rated hubs (real hubs with many ratings) with prices.",
+    "expect": "[$][0-9]",
+    "expectUrl": "amazon.com/s[?]k="
+   }
+  },
+  "aliexpress.com": {
+   "name": "AliExpress",
+   "tips": [
+    "Search by url, not the search box (typing failed): https://www.aliexpress.com/w/wholesale-<query words joined by dashes>.html",
+    "Product pages are /item/<id>.html: cut the link at '?' (tracking parameters follow). Prices show in US $"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "Search aliexpress.com for usb c hub and list 3 products with their prices.",
+    "expect": "[$]|US",
+    "expectUrl": "wholesale"
+   }
+  },
+  "wikipedia.org": {
+   "name": "Wikipedia",
+   "tips": [
+    "Article: https://en.wikipedia.org/wiki/<Title_with_underscores>. Search: https://en.wikipedia.org/w/index.php?search=<query>",
+    "Dates, developers and other key facts are in the infobox at the top: read the first part of the page before anything else"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "Using Wikipedia, when was the Eiffel Tower completed and who designed it?",
+    "expect": "1889",
+    "expectUrl": "wikipedia.org"
+   }
+  },
+  "github.com": {
+   "name": "GitHub",
+   "tips": [
+    "Repo: https://github.com/<owner>/<repo> (stars and forks in the header). Latest release: https://github.com/<owner>/<repo>/releases/latest",
+    "Search repos by stars: https://github.com/search?q=<query>&type=repositories&s=stars&o=desc"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "On github.com how many stars does ollama/ollama have and what is its latest release?",
+    "expect": "[0-9]{3}|[0-9]+k",
+    "expectUrl": "ollama/ollama"
+   }
+  },
+  "stackoverflow.com": {
+   "name": "Stack Overflow",
+   "tips": [
+    "Do NOT use stackoverflow.com/search: automated browsing gets a Human verification page there. Most voted by tag: https://stackoverflow.com/questions/tagged/<tag>?tab=votes (e.g. python, list-comprehension); all questions: https://stackoverflow.com/questions?tab=votes",
+    "Open a tag page with navigate (not open_many) and read it: the first question listed is the highest voted",
+    "On a question page the accepted answer is the one with the green check and is listed first; the number beside a post is its votes (not the views)"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "On stackoverflow.com find the highest voted question tagged list-comprehension and state its title and vote count.",
+    "expect": "else|[0-9]{3,}",
+    "expectUrl": "tagged/list-comprehension"
+   }
+  },
+  "ycombinator.com": {
+   "name": "Hacker News",
+   "tips": [
+    "Front page https://news.ycombinator.com lists ranked stories with points and comment counts; newest: /newest; discussion: https://news.ycombinator.com/item?id=<id>",
+    "Search: https://hn.algolia.com/?q=<query>"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "Show the top 3 stories on Hacker News with their points.",
+    "expect": "[0-9]",
+    "expectUrl": "news.ycombinator.com"
+   },
+   "aliases": [
+    "hacker news"
+   ]
+  },
+  "bbc.com": {
+   "name": "BBC",
+   "tips": [
+    "Headlines: https://www.bbc.com/news. Article links look like /news/articles/<id>; the front page text gives headline, summary and age"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "Show the top 3 BBC News headlines with a one-line summary.",
+    "expect": "BBC|news|[A-Za-z]{4}",
+    "expectUrl": "bbc.com"
+   },
+   "aliases": [
+    "bbc"
+   ]
+  },
+  "imdb.com": {
+   "name": "IMDb",
+   "tips": [
+    "Top 250: https://www.imdb.com/chart/top/ (text reads '#<rank> <title> <year> ... <rating>'). Search: https://www.imdb.com/find/?q=<query>; title pages are /title/tt<id>/"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "On imdb.com list the top 3 movies of the Top 250 chart with ratings.",
+    "expect": "Shawshank",
+    "expectUrl": "chart/top"
+   }
+  },
+  "arxiv.org": {
+   "name": "arXiv",
+   "tips": [
+    "Newest papers of a category: https://arxiv.org/list/cs.CL/recent. Paper: https://arxiv.org/abs/<id>. Search: https://arxiv.org/search/?query=<query>&searchtype=all&order=-announced_date_first"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "On arxiv.org list the 3 most recent cs.CL papers with titles.",
+    "expect": "arXiv|[0-9]{4}[.][0-9]{4,5}",
+    "expectUrl": "list/cs.CL"
+   }
+  },
+  "ebay.com": {
+   "name": "eBay",
+   "tips": [
+    "Search: https://www.ebay.com/sch/i.html?_nkw=<query>. Cheapest first: &_sop=15; ending soonest: &_sop=1. Item pages are /itm/<id>",
+    "Prices show in your local currency (not always USD)"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "Search ebay.com for 'mechanical keyboard' cheapest first and list 3 listings with prices.",
+    "expect": "[0-9]",
+    "expectUrl": "_sop=15"
+   }
+  },
+  "google.com": {
+   "name": "Google",
+   "tips": [
+    "Search: https://www.google.com/search?q=<query>. The Page lists every result with url and snippet; use operators site:, filetype:, quotes, and &tbs=qdr:m for the past month"
+   ],
+   "verified": "2026-12-09",
+   "test": {
+    "task": "Use Google to find the official website of the Rust programming language.",
+    "expect": "rust-lang.org",
+    "expectUrl": "google.com/search"
+   }
+  }
+ }
+}

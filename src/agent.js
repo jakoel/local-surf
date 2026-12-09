@@ -7,20 +7,20 @@ import { state, cfg, baseUrl } from "./state.js";
 import { MAX_STEPS } from "./config.js";
 import { logEvent, clip } from "./logger.js";
 import { ui } from "./bus.js";
-import { newMem } from "./memory.js";
+import { newMem, linkifyReport } from "./memory.js";
 import { askModel, finalReport, reflectOnSite } from "./llm.js";
-import { siteKey, learnMain } from "./sites.js";
+import { siteKey, learnMain, isSearchEngine } from "./sites.js";
 import { perform } from "./tools.js";
 import { snapshot, sleep } from "./browser.js";
 
 // Adaptive reasoning: routine steps run without thinking (~10x faster). Thinking switches on when there is
 // material to synthesize, after a failure, or in a long run, where judgement ("am I done?") matters.
-function shouldThink(mem, fresh, lastFailed, looping) {
+function shouldThink(lastFailed, looping) {
   if (cfg.reason === "always") return true;
   if (cfg.reason === "never") return false;
   // Thinking pays off when there is new material to judge ("is this enough?"), after a failure, or when looping.
   // It is wasted during a streak of scrolls or clicks.
-  return (mem.notes.length >= 3 && fresh) || lastFailed || looping;
+  return lastFailed || looping;
 }
 
 async function finishForced(mem, why) {
@@ -29,6 +29,7 @@ async function finishForced(mem, why) {
   let text;
   try { text = await finalReport(mem); } catch (e) { ui.thinking(false); if (e.stopped) { logEvent("stopped"); ui.addMsg("step", "Stopped."); return; } throw e; }
   ui.thinking(false);
+  text = linkifyReport(text, mem.notes, mem.pageLinks);
   logEvent("finish", { forced: why, notes: mem.notes.length, report: clip(text, 2000) });
   ui.addMsg("bot", text, true);
 }
@@ -47,10 +48,12 @@ export async function runAgent(task) {
     const site = siteKey(page.url);
     if (site) visits[site] = (visits[site] || 0) + 1;
     learnMain(page.url, page.mainSel);
+    for (const l of page.links || []) if (!mem.pageLinks.some((x) => x.h === l.h)) mem.pageLinks.push(l);
+    delete page.links; // only for the report, not for the prompt
     const fresh = mem.notes.length > notesSeen; // new notes since the previous step
     notesSeen = mem.notes.length;
     mem.idle = fresh ? 0 : mem.idle + 1;
-    const think = shouldThink(mem, fresh, lastFailed, looping);
+    const think = shouldThink(lastFailed, looping);
     ui.status("step " + n + " · " + (think ? "reasoning · " : "") + (page.title || page.url || "").slice(0, 40));
     ui.thinking(true);
     let a;
@@ -94,10 +97,13 @@ export async function runAgent(task) {
         ui.status("report was cut off, rewriting…");
         report = await finalReport(mem);
       }
+      report = linkifyReport(report, mem.notes, mem.pageLinks);
       logEvent("finish", { steps: n, notes: mem.notes.length, report: clip(report, 2000) });
       ui.addMsg("bot", report, true);
       state.history.push({ role: "user", content: task }, { role: "assistant", content: report.slice(0, 1500) });
       state.history = state.history.slice(-6);
+      for (const p of mem.pages) { const k = siteKey(p.url); if (k) visits[k] = (visits[k] || 0) + 2; } // pages opened with open_many count too
+      for (const k of Object.keys(visits)) if (isSearchEngine(k)) delete visits[k]; // a tip about "how to search google" helps nobody
       const top = Object.entries(visits).sort((x, y) => y[1] - x[1])[0];
       if (top && top[1] >= 2 && n >= 3 && trouble > 0) { // only learn from a visit that had a concrete difficulty
         ui.status("saving site tips…");
@@ -115,6 +121,12 @@ export async function runAgent(task) {
     const sig = a.tool + JSON.stringify({ ...a, tool: undefined }) + String(r.ok ? r.result : r.error).slice(0, 60);
     sigs.push(sig);
     looping = sigs.slice(-8).filter((x) => x === sig).length >= 3;
+    if (sigs.length >= 6 && sigs.slice(-6).every((x) => x === sig)) { // six identical actions with identical results: stuck, answer from what we have
+      logEvent("aborted", { reason: "same action and result 6 times" });
+      ui.addMsg("step err", "✕ stuck repeating one action, writing the answer from what was gathered");
+      await finishForced(mem, "stuck");
+      return;
+    }
     if (!r.ok || looping || mem.idle >= 3) trouble++; // something went wrong or stalled: worth a site tip
     if (looping && r.ok) r.result = String(r.result || "ok") + " | NOTE: you have repeated this exact action with the same outcome. Do something different, or finish with what you have.";
     mem.log.push({

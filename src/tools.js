@@ -59,8 +59,9 @@ async function read(a, mem) {
     return { ok: true, result: "no new text on this page since your last read (" + r.total + " chars loaded, all read). Scroll down to load more, or finish if the Notes already answer the task." };
   }
   mem.readEnd[url] = { end: Math.max(end, reread && !replaced ? prev.end : 0), total: r.total };
+  for (const l of r.links || []) if (!mem.pageLinks.some((x) => x.h === l.h)) mem.pageLinks.push(l); // so the report can link them
   if (r.text.length > 200) {
-    await rememberFacts(mem, { id: "read", title: url, url }, "text " + r.offset + "-" + end, r.text, 140, r.links);
+    await rememberFacts(mem, { id: "read", title: url, url }, "text " + r.offset + "-" + end, r.text, r.links.length >= 8 ? 260 : 140, r.links); // a list page (many links) needs room for every item
   }
   const tail = end < r.total ? " [" + (r.total - end) + " chars unread; call read again for the next part]" : " [that was all the loaded text; scroll down to load more]";
   return { ok: true, result: "text[" + r.offset + "/" + r.total + "]: " + r.text + tail };

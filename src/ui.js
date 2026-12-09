@@ -7,7 +7,7 @@ import { md } from "./markdown.js";
 import { logs, logEvent, loadLogs, clearLogs, onLog } from "./logger.js";
 import { runAgent } from "./agent.js";
 import { createCards } from "./cards.js";
-import { loadSites, clearSites, siteCount, allSites } from "./sites.js";
+import { loadSites, loadSeeds, seedCount, clearSites, siteCount, allSites, addTipFor, removeSite } from "./sites.js";
 import { setupRemote, applyRemote, pushState } from "./remote.js";
 import { NUM_CTX } from "./config.js";
 import { closeAgentTab } from "./browser.js";
@@ -22,6 +22,7 @@ const logViewEl = $("#logview"), logBodyEl = $("#logbody");
 
 // ---------- chat rendering ----------
 function addMsg(cls, text, html) {
+  if (cls === "step" && String(text).startsWith("📝") && step.note(text)) return null; // fact lines go inside the reading card
   emptyEl.remove();
   const d = document.createElement("div");
   d.className = "msg " + cls;
@@ -249,7 +250,8 @@ setupRemote({
       }
       if (p.newChat) await newChat({ keepLogs: p.keepLogs });
       if (p.model || p.reasoning) await applySettings({ model: p.model, reasoning: p.reasoning });
-      return startTask(String(p.task), { remote: true });
+      state.guides = p.guides !== false;
+      try { return await startTask(String(p.task), { remote: true }); } finally { state.guides = true; }
     },
     async stop() { const was = state.running; stopRun(); return { ok: true, wasRunning: was }; },
     async new_chat(p) { await newChat({ keepLogs: !!p.keepLogs }); return { ok: true }; },
@@ -257,8 +259,9 @@ setupRemote({
     async get_settings() { return currentSettings(); },
     async put_settings(p) { return applySettings(p); },
     async get_models() { return listModels(); },
-    async get_sites() { return { count: siteCount(), sites: allSites() }; },
-    async clear_sites() { await clearSites(); showSites(); return { ok: true }; }
+    async get_sites() { return { count: siteCount(), builtIn: seedCount(), sites: allSites() }; },
+    async add_site_note(p) { const site = addTipFor(String(p.site || ""), p.text); if (!site) throw new Error('need {"site":"reddit.com","text":"tip of 8+ characters"}'); showSites(); return { ok: true, site }; },
+    async clear_sites(p) { if (p.site) { const ok = removeSite(String(p.site)); showSites(); return { ok }; } await clearSites(); showSites(); return { ok: true }; }
   }
 });
 
@@ -295,10 +298,11 @@ for (const el of [remoteOnEl, remoteUrlEl, remoteTokenEl]) el.addEventListener("
 
 // ---------- startup ----------
 const sitesInfoEl = $("#sitesinfo");
-const showSites = () => { sitesInfoEl.textContent = "Site guides: " + siteCount() + " saved"; };
+const showSites = () => { sitesInfoEl.textContent = "Site guides: " + seedCount() + " built in, " + siteCount() + " learned"; };
 $("#sitesclear").addEventListener("click", async () => { await clearSites(); showSites(); });
 
 api.storage.local.get({ ...cfg, logs: [] }).then(async (saved) => {
+  await loadSeeds();
   await loadSites();
   showSites();
   loadLogs(saved.logs);

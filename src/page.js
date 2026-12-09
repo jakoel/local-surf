@@ -6,6 +6,45 @@
 // pages the full list of organic results.
 export function readPage(opts = {}) {
   const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  // Web components: innerText cannot see inside shadow roots, and custom elements often keep their data (a post's score,
+  // its comment count) in attributes. These helpers look inside open shadow roots and read those attributes.
+  const deepAll = (root, sel) => {
+    const res = [...root.querySelectorAll(sel)];
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) res.push(...deepAll(el.shadowRoot, sel));
+    return res;
+  };
+  const inside = (anc, el) => { for (let n = el; n; n = n.parentNode || n.host) if (n === anc) return true; return false; };
+  const WIDGET_ATTRS = ["post-title", "author", "subreddit-prefixed-name", "score", "comment-count", "created-timestamp", "permalink"];
+  const isWidget = (e) => e.tagName.includes("-") && (e.shadowRoot || WIDGET_ATTRS.some((k) => e.hasAttribute(k)));
+  const textOf = (root) => {
+    let n = 0, widgets = false;
+    for (const e of root.querySelectorAll("*")) { if (++n > 4000) break; if (isWidget(e)) { widgets = true; break; } }
+    if (!widgets) return clean(root.innerText); // ordinary page: the browser's own rendered text
+    const out = [];
+    let budget = 60000;
+    const walk = (node) => {
+      if (--budget < 0) return;
+      if (node.nodeType === 3) { const t = clean(node.nodeValue); if (t) out.push(t); return; }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName.toLowerCase();
+      if (/^(script|style|noscript|template|svg|head)$/.test(tag) || node.hidden || node.getAttribute("aria-hidden") === "true") return;
+      const cs = getComputedStyle(node);
+      if (cs.display === "none" || cs.visibility === "hidden") return;
+      if (tag.includes("-")) {
+        const a = WIDGET_ATTRS.filter((k) => node.hasAttribute(k)).map((k) => k + "=" + node.getAttribute(k));
+        if (a.length) out.push("[" + a.join(" | ") + "]");
+      }
+      if (tag === "slot") { // rendered content of a slot = what was assigned to it (or its fallback)
+        const assigned = node.assignedNodes({ flatten: true });
+        for (const c of assigned.length ? assigned : node.childNodes) walk(c);
+        return;
+      }
+      if (node.shadowRoot) { for (const c of node.shadowRoot.childNodes) walk(c); return; } // light children show only through slots
+      for (const c of node.childNodes) walk(c);
+    };
+    walk(root);
+    return clean(out.join(" "));
+  };
   // Prefer the page's main content over site chrome (nav bars, footers, sidebars). opts.main is a selector learned
   // on an earlier visit; mainSel reports which selector matched, so the extension can remember it.
   let mainSel = "";
@@ -62,7 +101,7 @@ export function readPage(opts = {}) {
     if (nx && nx.href) next = nx.href.slice(0, 160);
   }
 
-  const nodes = document.querySelectorAll('a,button,input,textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]');
+  const nodes = deepAll(document, 'a,button,input,textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]');
   const elements = [];
   const maxEl = results ? 12 : 30;
   const seen = [];
@@ -77,7 +116,7 @@ export function readPage(opts = {}) {
   }
   // Rank: inside the main content first, then everything else, site chrome (nav/header/footer/aside) last. Sort is stable.
   const chrome = (el) => !!el.closest("nav,header,footer,aside,[role=navigation],[role=banner],[role=contentinfo]");
-  const rank = (el) => (mainEl !== document.body && mainEl.contains(el) ? 0 : chrome(el) ? 2 : 1);
+  const rank = (el) => (mainEl !== document.body && inside(mainEl, el) ? 0 : chrome(el) ? 2 : 1);
   seen.sort((x, y) => rank(x) - rank(y));
   const dup = new Set();
   for (const el of seen) {
@@ -101,19 +140,22 @@ export function readPage(opts = {}) {
     elements.push(item);
   }
   if (results) return { url: location.href, title: document.title, mainSel, results, ...(next ? { next } : {}), elements };
-  const text = clean(mainEl.innerText);
-  return { url: location.href, title: document.title, mainSel, textLength: text.length, text: text.slice(0, 1200), elements };
+  const text = textOf(mainEl);
+  // A bot check / access wall is not the page the agent asked for: say so, so it does not retry it in a loop.
+  const blocked = /human verification|are you a (human|robot)|verify (that )?you are (a )?human|captcha|unusual traffic|access denied|just a moment|attention required/i.test(document.title + " " + text.slice(0, 600));
+  return { url: location.href, title: document.title, mainSel, ...(blocked ? { blocked: true } : {}), links: textWindow(clean, mainEl, 0, 1200, text).links.slice(0, 15), textLength: text.length, text: text.slice(0, 1200), elements };
 
   // Text window for the "read" tool, plus the links whose titles appear in that window (so notes can cite them).
-  function textWindow(clean, root, offset, limit) {
-    const text = clean(root ? root.innerText : "");
+  function textWindow(clean, root, offset, limit, preText) {
+    const text = preText === undefined ? textOf(root) : preText;
     const win = text.slice(offset, offset + limit);
     const links = [], have = new Set();
     let scanned = 0;
-    for (const a of root ? root.querySelectorAll("a[href]") : []) {
+    for (const a of deepAll(root, "a[href]")) {
       if (++scanned > 800 || links.length >= 40) break;
       const t = clean(a.innerText || a.getAttribute("aria-label"));
-      if (t.length < 20 || !/^https?:/.test(a.href) || !win.includes(t.slice(0, 25))) continue;
+      const stamp = !!a.querySelector("time"); // a post time ("11h") links to the post itself: keep it so notes can cite the permalink
+      if ((t.length < 20 && !stamp) || !/^https?:/.test(a.href) || !win.includes(t.slice(0, 25))) continue;
       let u;
       try { u = new URL(a.href); } catch { continue; }
       const h = u.origin + u.pathname.replace(/\/ref=.*$/, "") + (u.hostname.includes("youtube") ? u.search : "");
@@ -127,7 +169,14 @@ export function readPage(opts = {}) {
 
 // click / type / press / scroll on elements tagged by readPage.
 export async function applyAction(a) {
-  const find = (ref) => document.querySelector('[data-agent-ref="' + CSS.escape(String(ref || "")) + '"]');
+  // looks inside open shadow roots too (web components such as Reddit's)
+  const deepFind = (root, sel) => {
+    const hit = root.querySelector(sel);
+    if (hit) return hit;
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) { const r = deepFind(el.shadowRoot, sel); if (r) return r; }
+    return null;
+  };
+  const find = (ref) => deepFind(document, '[data-agent-ref="' + CSS.escape(String(ref || "")) + '"]');
   if (a.tool === "click") {
     const el = find(a.ref);
     if (!el) return { ok: false, error: "no element " + a.ref };
@@ -220,6 +269,43 @@ export async function applyAction(a) {
 // Splits the readable content into sections by headings; nav/footer/aside are skipped. Used by open_many.
 export function buildSections() {
   const SKIP = "script,style,noscript,svg,template,iframe,nav,footer,aside,header,[role=navigation],[role=banner],[role=contentinfo],[role=complementary],[aria-hidden=true]";
+  // Web components (keep in sync with readPage): innerText cannot see inside shadow roots, and custom elements keep data
+  // such as a post's score in attributes. textOfNode returns the flat-tree text, including those attributes.
+  const WIDGET_ATTRS = ["post-title", "author", "subreddit-prefixed-name", "score", "comment-count", "created-timestamp", "permalink"];
+  const isWidget = (e) => e.tagName.includes("-") && (e.shadowRoot || WIDGET_ATTRS.some((k) => e.hasAttribute(k)));
+  const containsWidget = (root) => {
+    let n = 0;
+    if (isWidget(root)) return true;
+    for (const e of root.querySelectorAll("*")) { if (++n > 4000) break; if (isWidget(e)) return true; }
+    return false;
+  };
+  const deepText = (root) => {
+    const out = [];
+    let budget = 60000;
+    const walk = (node) => {
+      if (--budget < 0) return;
+      if (node.nodeType === 3) { const t = node.nodeValue.replace(/\s+/g, " ").trim(); if (t) out.push(t); return; }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName.toLowerCase();
+      if (/^(script|style|noscript|template|svg|head)$/.test(tag) || node.hidden || node.getAttribute("aria-hidden") === "true") return;
+      const cs = getComputedStyle(node);
+      if (cs.display === "none" || cs.visibility === "hidden") return;
+      if (tag.includes("-")) {
+        const a = WIDGET_ATTRS.filter((k) => node.hasAttribute(k)).map((k) => k + "=" + node.getAttribute(k));
+        if (a.length) out.push("[" + a.join(" | ") + "]");
+      }
+      if (tag === "slot") {
+        const assigned = node.assignedNodes({ flatten: true });
+        for (const c of assigned.length ? assigned : node.childNodes) walk(c);
+        return;
+      }
+      if (node.shadowRoot) { for (const c of node.shadowRoot.childNodes) walk(c); return; }
+      for (const c of node.childNodes) walk(c);
+    };
+    walk(root);
+    return out.join(" ");
+  };
+  const textOfNode = (el) => (containsWidget(el) ? deepText(el) : el.innerText);
   const collect = (root) => {
     const out = [];
     let cur = { level: 0, heading: "(intro)", parts: [] };
@@ -238,7 +324,7 @@ export function buildSections() {
         } else if (ch.querySelector("h1,h2,h3,h4")) {
           walk(ch);
         } else {
-          const t = ch.innerText;
+          const t = textOfNode(ch);
           if (t && t.trim()) cur.parts.push(t);
         }
       }

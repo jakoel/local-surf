@@ -29,8 +29,8 @@ export function createCards(chatEl, emptyEl) {
   }
 
   // Activity card for one tool call. Returns a handle the agent uses to mark it finished.
-  // Routine page actions (scroll, click, ...) are merged into ONE card per streak, so the chat stays quiet.
-  const QUIET = { scroll: "scroll", click: "click", type: "typing", press: "key press", back: "back" };
+  // Routine page actions (scroll, click, read, read_section, ...) are merged into ONE card per streak, so the chat stays quiet.
+  const QUIET = { scroll: "scroll", click: "click", type: "typing", press: "key press", back: "back", read: "read", read_section: "section read" };
   let group = null;
 
   function quietStep(a) {
@@ -97,6 +97,14 @@ export function createCards(chatEl, emptyEl) {
       }
     };
   }
+
+  // The "📝 extracted facts" lines belong inside the streak's card (expand it to read them), not in the chat.
+  step.note = (text) => {
+    if (!group || chatEl.lastElementChild !== group.el) return false;
+    group.lines.push(text);
+    group.el.querySelector(".cx").textContent = group.lines.join(String.fromCharCode(10));
+    return true;
+  };
 
   return step;
 }

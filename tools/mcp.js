@@ -26,8 +26,8 @@ async function call(method, route, body) {
 
 const TOOLS = [
   { name: "surf_run", description: "Give the browser agent a task and (by default) wait for its Markdown report. Set new_chat to start from a clean conversation.",
-    schema: { type: "object", properties: { task: { type: "string" }, new_chat: { type: "boolean", description: "default true: every task starts a fresh conversation (and clears the logs); false continues the current one" }, keep_logs: { type: "boolean", description: "with new_chat: keep the logs" }, wait: { type: "boolean", description: "default true; false returns an id at once" }, timeout_s: { type: "number", description: "max seconds to wait (default 600)" }, interrupt: { type: "boolean", description: "stop a running task first" }, model: { type: "string" }, reasoning: { type: "string", enum: ["adaptive", "always", "never"] } }, required: ["task"] },
-    run: (a) => call("POST", "/api/task", { task: a.task, newChat: a.new_chat !== false, keepLogs: a.keep_logs, wait: a.wait, timeout_s: a.timeout_s, interrupt: a.interrupt, model: a.model, reasoning: a.reasoning }) },
+    schema: { type: "object", properties: { task: { type: "string" }, new_chat: { type: "boolean", description: "default true: every task starts a fresh conversation (and clears the logs); false continues the current one" }, keep_logs: { type: "boolean", description: "with new_chat: keep the logs" }, wait: { type: "boolean", description: "default true; false returns an id at once" }, timeout_s: { type: "number", description: "max seconds to wait (default 600)" }, interrupt: { type: "boolean", description: "stop a running task first" }, guides: { type: "boolean", description: "false = hide all site guides for this task (control run)" }, model: { type: "string" }, reasoning: { type: "string", enum: ["adaptive", "always", "never"] } }, required: ["task"] },
+    run: (a) => call("POST", "/api/task", { task: a.task, newChat: a.new_chat !== false, keepLogs: a.keep_logs, wait: a.wait, timeout_s: a.timeout_s, interrupt: a.interrupt, guides: a.guides, model: a.model, reasoning: a.reasoning }) },
   { name: "surf_result", description: "Get the result of an earlier surf_run id (optionally wait up to wait_s seconds).",
     schema: { type: "object", properties: { id: { type: "string" }, wait_s: { type: "number" } }, required: ["id"] },
     run: (a) => call("GET", "/api/result/" + encodeURIComponent(a.id) + (a.wait_s ? "?wait=" + a.wait_s : "")) },
@@ -44,9 +44,9 @@ const TOOLS = [
     schema: { type: "object", properties: { model: { type: "string" }, reasoning: { type: "string" }, watch: { type: "boolean" }, base: { type: "string" } } },
     run: (a) => (Object.keys(a).length ? call("PUT", "/api/settings", a) : call("GET", "/api/settings")) },
   { name: "surf_models", description: "List the local Ollama models.", schema: { type: "object", properties: {} }, run: () => call("GET", "/api/models") },
-  { name: "surf_sites", description: "List the remembered per-site profiles, or forget them all with action=clear.",
-    schema: { type: "object", properties: { action: { type: "string", enum: ["list", "clear"] } } },
-    run: (a) => (a.action === "clear" ? call("DELETE", "/api/sites", {}) : call("GET", "/api/sites")) }
+  { name: "surf_sites", description: "Manage the remembered per-site tips: list them, add a tip (site + text), remove one site, or clear all.",
+    schema: { type: "object", properties: { action: { type: "string", enum: ["list", "add", "remove", "clear"] }, site: { type: "string" }, text: { type: "string" } } },
+    run: (a) => (a.action === "add" ? call("PUT", "/api/sites", { site: a.site, text: a.text }) : a.action === "remove" ? call("DELETE", "/api/sites", { site: a.site }) : a.action === "clear" ? call("DELETE", "/api/sites", {}) : call("GET", "/api/sites")) }
 ];
 
 // ---------- minimal MCP over stdio (newline-delimited JSON-RPC 2.0) ----------

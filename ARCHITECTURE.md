@@ -143,6 +143,10 @@ off by default. `tools/mcp.js` maps the same API to MCP tools.
 
 **Tune behaviour**: all thresholds are in `config.js`; reasoning policy is `agent.shouldThink`.
 
+**Web components:** `page.readPage` looks inside open shadow roots (text, links, clickable elements) and, on pages that use custom
+elements, also reads attributes such as `score`, `comment-count`, `post-title` (Reddit's `shreddit-post`) into the text, because
+`innerText` cannot see either. `applyAction` finds refs inside shadow roots too. `buildSections` (the `open_many` section reader) does the same for leaf blocks; keep the two copies of the helper in sync.
+
 **Page-side code rule**: functions in `page.js` are serialized with `executeScript({func})`. They cannot use imports
 or outer variables, and must return JSON-serializable data.
 

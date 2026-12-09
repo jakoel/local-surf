@@ -65,7 +65,7 @@ export async function readSection(a, mem) {
       const s = page.sections.find((x) => x.id === id);
       if (!s) { problems.push(page.id + " " + id + ": no such section (valid: " + page.sections.map((x) => x.id).join(",") + ")"); continue; }
       budget--; readCount++;
-      if (s.read && !off) { parts.push("[" + page.id + " " + id + " " + s.heading + "] already read; its facts are in Notes"); continue; }
+      if (s.read && !off) { parts.push("[" + page.id + " " + id + " " + s.heading + "] already read; its facts are in Notes. If the fact you need is not there it is not in this section: open the page with navigate, or finish and say it is not shown"); continue; }
       const chunk = s.text.slice(off, off + SECTION_CAP);
       s.read = true;
       const more = off + SECTION_CAP < s.text.length ? " (more: use offset " + (off + SECTION_CAP) + " of " + s.text.length + ")" : "";

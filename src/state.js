@@ -8,6 +8,7 @@ export const state = {
   running: false,       // a task is in progress
   step: 0,              // current step number of the running task
   task: "",             // text of the running task
+  guides: true,         // false = hide all site guides for this task (used to measure what they contribute)
   stop: false,          // set by the Stop button; loops check it between steps
   history: [],          // earlier {role, content} turns of the chat (reports are clipped)
   agentTabId: null,     // the background tab the agent drives
