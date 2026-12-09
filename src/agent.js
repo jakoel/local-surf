@@ -42,6 +42,7 @@ export async function runAgent(task) {
   logEvent("run_start", { task, model: cfg.model, base: baseUrl() });
   for (let n = 1; n <= MAX_STEPS; n++) {
     if (state.stop) { logEvent("stopped"); ui.addMsg("step", "Stopped."); return; }
+    state.step = n;
     const page = await snapshot();
     const site = siteKey(page.url);
     if (site) visits[site] = (visits[site] || 0) + 1;

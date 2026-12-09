@@ -36,10 +36,16 @@ export function logEvent(type, data = {}) {
   if (logs.length > MAX_LOG) logs.splice(0, logs.length - MAX_LOG);
   clearTimeout(saveTimer);
   saveTimer = setTimeout(persist, 400);
-  if (cfg.sinkOn && cfg.sinkUrl.trim()) {
-    fetch(cfg.sinkUrl.trim(), { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(e) }).then(
+  const targets = [];
+  if (cfg.sinkOn && cfg.sinkUrl.trim()) targets.push({ url: cfg.sinkUrl.trim(), headers: {} });
+  if (cfg.remoteOn && cfg.remoteToken.trim()) {
+    const url = cfg.remoteUrl.trim().replace(/\/$/, "") + "/log";
+    if (!targets.some((t) => t.url === url)) targets.push({ url, headers: { Authorization: "Bearer " + cfg.remoteToken.trim() } });
+  }
+  for (const t of targets) {
+    fetch(t.url, { method: "POST", headers: { "Content-Type": "text/plain", ...t.headers }, body: JSON.stringify(e) }).then(
       () => { sinkWarned = false; },
-      () => { if (!sinkWarned) { sinkWarned = true; ui.addMsg("step err", "Log sink not reachable at " + cfg.sinkUrl.trim() + " (is node tools/log-sink.js running?)"); } }
+      () => { if (!sinkWarned) { sinkWarned = true; ui.addMsg("step err", "Log stream not reachable at " + t.url + " (is node tools/bridge.js running?)"); } }
     );
   }
   if (listener) listener(e);

@@ -12,7 +12,8 @@ There is **no build step**: plain ES modules, loaded by `sidebar.html` via `<scr
 manifest.json        MV3 manifest: sidebar_action, permissions (tabs, scripting, storage, unlimitedStorage, <all_urls>)
 sidebar.html         Markup + all CSS (dark theme tokens at the top). Loads src/ui.js
 fonts/               Local copies of Manrope and Space Grotesk (OFL licensed)
-tools/log-sink.js    Optional dev tool: local HTTP listener that appends log events to logs/agent.jsonl
+tools/bridge.js      Local bridge: log stream to logs/agent.jsonl + HTTP API for remote control (see below)
+tools/mcp.js         MCP server (stdio) wrapping the bridge API, for Claude Code and other MCP clients
 src/
   background.js      Toolbar button: toggles the sidebar open/closed (sidebarAction.toggle)
   config.js          Constants (limits, thresholds) and the SYSTEM prompt (the tool descriptions the model sees)
@@ -29,6 +30,7 @@ src/
   tools.js           Tool dispatcher: one small handler per tool, perform(action, mem)
   agent.js           The loop (runAgent): snapshot -> ask -> perform -> log. Start reading here
   cards.js           Tool-call cards in the chat (routine scroll/click actions merge into one card)
+  remote.js          Connects out to tools/bridge.js, runs the commands it hands over (task, stop, new chat, settings, ...)
   ui.js              Entry point: DOM, chat, settings, log viewer, events
 ```
 
@@ -117,8 +119,19 @@ raw output, prompt), `tool_call`, `tool_result`, `extract`, `compact`, `parse_er
 
 - Open the **☰ log** in the sidebar to read them live, copy them, or save a `.jsonl`.
 - Events persist in `storage.local` (last `MAX_LOG`).
-- Optional live file: run `node tools/log-sink.js`, then tick *Stream log to a local file* in ⚙. Events are appended to
+- Optional live file: run `node tools/bridge.js`, then tick *Stream log to a local file* in ⚙. Events are appended to
   `logs/agent.jsonl` (git-ignored). The sink listens on 127.0.0.1 only and accepts only `moz-extension://` origins.
+
+## Remote control
+
+The browser cannot host a server, so the extension connects OUT: `remote.js` long-polls `GET /ext/poll` on
+`tools/bridge.js` (carrying a state snapshot), receives `{id,type,payload}`, runs the handler registered in `ui.js`
+(`setupRemote`), and posts the outcome to `/ext/report`. Clients call `/api/*` on the bridge (Bearer token); the bridge
+queues a command and waits for the report. Commands: `task`, `stop`, `new_chat`, `clear_logs`, `get/put_settings`,
+`get_models`, `get_sites`, `clear_sites`. The agent still runs in the sidebar page, so the sidebar must be open.
+Log events stream to the bridge (`POST /log`), which keeps a ring buffer for `/api/log` and appends `logs/agent.jsonl`;
+a `logs_cleared` event makes it archive the file. Security: loopback only, Host check, token, no web-page origins,
+off by default. `tools/mcp.js` maps the same API to MCP tools.
 
 ## Extending
 

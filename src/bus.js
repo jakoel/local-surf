@@ -6,7 +6,7 @@ export const ui = {
   step() {},        // (action) show a tool call card; returns {done(ok,text)}
   thinking() {},    // (on) show/hide the typing dots
   status() {},      // (text) header status line
-  tip() {},         // (site, text, save) propose a site tip; stored only if the user accepts
+  remote() {},      // (status) "", "connected", "offline" or "bad token": the remote-control badge
   ctx() {}          // (percent) context meter
 };
 

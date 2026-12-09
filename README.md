@@ -48,7 +48,7 @@ task immediately, including a model call in progress.
 | Control | What it does |
 |---|---|
 | ➤ / ■ | Send / stop the current task |
-| ✚ | New chat (also cancels a running task) |
+| ✚ | New chat: cancels a running task, clears the chat and the logs |
 | ☰ | Open the agent log: copy it, save `.jsonl`, or clear it |
 | ⚙ | Ollama URL, reasoning mode, show-agent-tab-while-scrolling, site guides, log streaming |
 | model menu, ⟳ | Choose among your local models, refresh the list |
@@ -58,9 +58,10 @@ task immediately, including a model call in progress.
 
 ## Site memory
 
-For each site (by domain) it can keep a small profile in the browser's local storage: where the main content lives,
-and up to 6 short tips. After a run that had trouble it may propose a tip in the chat; nothing is saved until you press
-**Save**. Profiles expire after 60 days, and ⚙ has a **Forget all** button. Nothing is uploaded anywhere.
+For each site (by domain) it keeps a small profile in the browser's local storage: where the main content lives, and
+up to 6 short tips. After a run that had trouble (a failed action, a loop, a stall) the model writes 0 to 2 tips from
+what it observed, and they are saved automatically and shown in the chat as "🧭 saved a tip". Profiles expire after
+60 days; ⚙ shows how many are stored and has a **Forget all** button. Nothing is uploaded anywhere.
 
 ## Privacy and safety
 
@@ -70,7 +71,7 @@ and up to 6 short tips. After a run that had trouble it may propose a tip in the
   password or file fields.
 - It acts with your browser's capabilities in its own tab. It has no confirmation step yet for actions that change
   things on a site (posting, buying), so be specific about what you ask it to do.
-- The optional log sink (`tools/log-sink.js`) listens on `127.0.0.1` only and accepts only the extension's origin.
+- The optional log sink (`tools/bridge.js`) listens on `127.0.0.1` only and accepts only the extension's origin.
   Logs contain page text and your queries, so `logs/` and `*.jsonl` are git-ignored.
 
 ## Troubleshooting
@@ -84,16 +85,45 @@ and up to 6 short tips. After a run that had trouble it may propose a tip in the
 | A site shows nothing in background tabs | Some apps (for example x.com) only render in a visible tab. Ask it to open the page directly |
 | Settings or logs vanished after a reload | Reloading a temporary add-on can reset its storage. Stream logs to a file to keep them |
 
+## Remote control (scripts, curl, Claude Code)
+
+A small local bridge lets other programs drive the extension: give it a task, stop it, start a new conversation,
+read or clear the logs, change settings. It is **off by default** and only listens on `127.0.0.1`.
+
+1. Start the bridge: `node tools/bridge.js`. It prints a token (also saved in `tools/.bridge-token`, git-ignored).
+2. In the sidebar open ⚙, tick **Allow remote control**, paste the token. A green **● remote** badge appears.
+   The sidebar must stay open; the agent runs inside it.
+3. Call it:
+
+```
+TOKEN=$(cat tools/.bridge-token)
+curl -s -H "Authorization: Bearer $TOKEN" -X POST localhost:8765/api/task \
+     -d '{"task":"summarize the top story on news.ycombinator.com","newChat":true}'
+```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/task` `{task, newChat?, keepLogs?, wait?, timeout_s?, interrupt?, model?, reasoning?}` | Run a task and wait for the report (`wait:false` returns an id). Each task starts a fresh conversation (and clears the logs) unless you send `newChat:false` |
+| `GET /api/result/<id>?wait=30` | Result of an earlier task |
+| `GET /api/status` | Connected? Running? Step, context %, model |
+| `POST /api/stop`, `POST /api/new-chat` `{keepLogs?}` | Stop the task, start a clean conversation (clears logs unless `keepLogs`) |
+| `GET /api/log?since=N&limit=&types=` | Structured log events, newest window or only those after `since` |
+| `POST /api/logs/clear` | Clear the logs (the old file is archived to `logs/archive/`) |
+| `GET/PUT /api/settings`, `GET /api/models` | Read or change model, reasoning mode, Ollama URL |
+| `GET/DELETE /api/sites` | List or forget the remembered site profiles |
+
+**MCP (Claude Code or any MCP client):** `claude mcp add local-surf -- node /path/to/tools/mcp.js` exposes the same
+operations as tools (`surf_run`, `surf_status`, `surf_stop`, `surf_new_chat`, `surf_log`, `surf_clear_logs`,
+`surf_settings`, `surf_models`, `surf_sites`, `surf_result`).
+
+Remote tasks are marked with 🛰 in the chat and are logged like any other. Anyone holding the token can drive your
+logged-in browser, so keep it private and leave remote control off when you do not use it.
+
 ## Logs
 
 Open **☰** to read the structured events live (`model`, `tool_call`, `tool_result`, `extract`, `compact`, `finish`,
-`error`, and more), or save them as `.jsonl`. For a live file, run:
-
-```
-node tools/log-sink.js
-```
-
-then tick *Stream log to a local file* in ⚙. Events are appended to `logs/agent.jsonl`.
+`error`, and more), or save them as `.jsonl`. **✚ (new chat) also clears the logs.** For a live file, run
+`node tools/bridge.js` and tick *Stream log to a local file* in ⚙. Events are appended to `logs/agent.jsonl`.
 
 ## Architecture
 

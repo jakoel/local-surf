@@ -37,6 +37,7 @@ const save = () => api.storage.local.set({ sites }).catch(() => {});
 const profile = (key) => (sites[key] = sites[key] || { updated: Date.now(), main: "", notes: [] });
 
 export const profileFor = (url) => sites[siteKey(url)] || null;
+export const allSites = () => JSON.parse(JSON.stringify(sites));
 export const siteCount = () => Object.keys(sites).length;
 export function notesFor(url) { return (profileFor(url) || {}).notes || []; }
 

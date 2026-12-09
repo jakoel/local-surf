@@ -6,3 +6,6 @@ logs/
 _old/
 node_modules/
 .claude/
+
+# bridge secret
+tools/.bridge-token

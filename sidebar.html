@@ -37,6 +37,10 @@
     }
     .icon-btn:hover { background: var(--highlighter); color: var(--on-accent); border-color: var(--highlighter); }
 
+    .badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; font-family: var(--font-card); }
+    .badge.on { color: var(--teal); border-color: var(--teal); }
+    .badge.off { color: var(--danger); border-color: var(--danger); }
+
     /* settings */
     #settings { display: none; gap: 8px; padding: 12px 14px; background: var(--field); border-bottom: 1px solid var(--line); }
     #settings.open { display: grid; }
@@ -124,11 +128,6 @@
     .card.ok .cs { color: var(--teal); } .card.ok .cs::before { content: "✓"; }
     .card.bad { border-color: var(--danger); } .card.bad .cs { color: var(--danger); } .card.bad .cs::before { content: "✕"; }
 
-    .tipbox { align-self: stretch; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 14px; border: 1px dashed var(--highlighter); font-size: 12.5px; color: var(--copy); }
-    .tipbox span { flex: 1 1 100%; }
-    .tipbox button { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 600; }
-    .tipbox button:hover { background: var(--highlighter); color: var(--on-accent); border-color: var(--highlighter); }
-
     .thinking { align-self: flex-start; display: flex; gap: 5px; padding: 6px 10px; }
     .thinking i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink); animation: blink 1.2s infinite; }
     .thinking i:nth-child(2) { animation-delay: .2s; background: var(--violet); }
@@ -180,6 +179,7 @@
     <div class="grow">
       <div class="sub" id="status"></div>
     </div>
+    <span class="badge off" id="remotebadge" hidden></span>
     <button class="icon-btn" id="logbtn" title="Agent log">&#9776;</button>
     <button class="icon-btn" id="clear" title="New chat">✚</button>
     <button class="icon-btn" id="gear" title="Settings">⚙</button>
@@ -207,6 +207,9 @@
       </select></label>
     <label class="chk"><span><input type="checkbox" id="watch"> Show the agent tab while it scrolls</span></label>
     <label class="chk"><span id="sitesinfo">Site guides: 0 saved</span><button type="button" id="sitesclear" class="mini">Forget all</button></label>
+    <label class="chk"><span><input type="checkbox" id="remoteon"> Allow remote control (needs tools/bridge.js)</span>
+      <input id="remoteurl" spellcheck="false" placeholder="http://127.0.0.1:8765">
+      <input id="remotetoken" type="password" spellcheck="false" placeholder="token from tools/.bridge-token"></label>
     <label class="chk"><span><input type="checkbox" id="sinkon"> Stream log to a local file</span>
       <input id="sinkurl" spellcheck="false" placeholder="http://127.0.0.1:8765/log"></label>
   </div>

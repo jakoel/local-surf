@@ -202,6 +202,6 @@ export async function reflectOnSite(mem, url) {
   for (const line of text.split("\n")) {
     const tip = line.replace(/^[-*0-9.) ]+/, "").trim();
     if (!tip || /^none\b/i.test(tip)) continue;
-    ui.tip(key, tip.slice(0, 150), () => addNote(url, tip));
+    if (addNote(url, tip)) ui.addMsg("step", "🧭 saved a tip for " + key + ": " + tip.slice(0, 140));
   }
 }
