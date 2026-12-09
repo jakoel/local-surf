@@ -14,8 +14,22 @@ export function readPage(opts = {}) {
     return res;
   };
   const inside = (anc, el) => { for (let n = el; n; n = n.parentNode || n.host) if (n === anc) return true; return false; };
-  const WIDGET_ATTRS = ["post-title", "author", "subreddit-prefixed-name", "score", "comment-count", "created-timestamp", "permalink"];
-  const isWidget = (e) => e.tagName.includes("-") && (e.shadowRoot || WIDGET_ATTRS.some((k) => e.hasAttribute(k)));
+  // Web components keep their data (a score, a count, a timestamp) in attributes that innerText cannot show. Read the
+  // data-like ones: skip boilerplate names and values that are long or already part of the element's visible text.
+  const NOISE = /telemetry|analytics|tracking|experiment|bundle|event|source|noun|action/i; // names of instrumentation, not data
+  const BOILER = /^(class|id|style|slot|role|tabindex|hidden|lang|dir|href|src|srcset|target|rel|part|is|name|type|aria-.*|data-.*|on.*)$/;
+  const dataAttrs = (e) => {
+    const own = clean(e.textContent || "");
+    const out = [];
+    for (const a of e.attributes) {
+      const v = a.value.trim();
+      if (BOILER.test(a.name) || NOISE.test(a.name) || !v || v.length > 80 || own.includes(v) || (!/[0-9 /]/.test(v) && /^[a-z][a-z_-]*$/i.test(v))) continue; // identifiers like "sort_switch" are not data
+      out.push(a.name + "=" + v);
+      if (out.length >= 6) break;
+    }
+    return out;
+  };
+  const isWidget = (e) => e.tagName.includes("-") && (e.shadowRoot || [...e.attributes].some((a) => !BOILER.test(a.name) && /[0-9]/.test(a.value)));
   const textOf = (root) => {
     let n = 0, widgets = false;
     for (const e of root.querySelectorAll("*")) { if (++n > 4000) break; if (isWidget(e)) { widgets = true; break; } }
@@ -31,7 +45,7 @@ export function readPage(opts = {}) {
       const cs = getComputedStyle(node);
       if (cs.display === "none" || cs.visibility === "hidden") return;
       if (tag.includes("-")) {
-        const a = WIDGET_ATTRS.filter((k) => node.hasAttribute(k)).map((k) => k + "=" + node.getAttribute(k));
+        const a = dataAttrs(node);
         if (a.length) out.push("[" + a.join(" | ") + "]");
       }
       if (tag === "slot") { // rendered content of a slot = what was assigned to it (or its fallback)
@@ -49,15 +63,27 @@ export function readPage(opts = {}) {
   // on an earlier visit; mainSel reports which selector matched, so the extension can remember it.
   let mainSel = "";
   const mainEl = (() => {
-    for (const sel of [opts.main, "main", "[role=main]", "#dp", "#search", "#main-content", "#content"]) {
+    for (const sel of [opts.main, "main", "[role=main]"]) {
       if (!sel) continue;
       let m = null;
       try { m = document.querySelector(sel); } catch {}
       if (m && (m.innerText || "").trim().length > 300) { mainSel = sel; return m; }
     }
-    return document.body;
+    // No semantic <main>: descend into the child that holds most of the text, skipping page chrome (the usual way to find the content container)
+    const CHROME = "nav,header,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[role=complementary],script,style";
+    const len = (el) => (el.innerText || "").length;
+    let cur = document.body;
+    for (let d = 0; d < 12; d++) {
+      const kids = [...cur.children].filter((c) => !c.matches(CHROME));
+      const total = kids.reduce((n, c) => n + len(c), 0);
+      const big = kids.find((c) => total > 0 && len(c) >= 0.7 * total);
+      if (!big || len(big) < 300) break;
+      cur = big;
+    }
+    return cur;
   })();
   if (opts.window) return textWindow(clean, mainEl, opts.window[0], opts.window[1]);
+  if (opts.find) return findInPage(opts.find);
   const ENGINE = /(^|\.)(google|bing|duckduckgo|yahoo|brave|startpage|ecosia|qwant)\.[a-z.]+$/;
   const host = location.hostname.replace(/^www\./, "");
   const isSearch = ENGINE.test(host) && (/[?&](q|p|query)=/.test(location.search) || location.pathname.startsWith("/html"));
@@ -73,8 +99,7 @@ export function readPage(opts = {}) {
         return u.href;
       } catch { return ""; }
     };
-    const box = document.querySelector("#rso, #search, #b_results, #links, .results, [data-testid=mainline], main") || document.body;
-    const gather = (strict) => {
+    const gather = (strict, box) => {
       const out = [], seen = new Set();
       for (const a of box.querySelectorAll("a[href]")) {
         const url = unwrap(a.getAttribute("href"));
@@ -95,8 +120,9 @@ export function readPage(opts = {}) {
       }
       return out;
     };
-    results = gather(true);
-    if (results.length < 3) results = gather(false);
+    results = gather(true, mainEl);
+    if (results.length < 3) results = gather(false, mainEl);
+    if (results.length < 3) results = gather(true, document.body); // the content container missed them: look everywhere
     const nx = document.querySelector('a#pnnext, a[rel=next], a[aria-label="Next page"], a.sb_pagN');
     if (nx && nx.href) next = nx.href.slice(0, 160);
   }
@@ -146,6 +172,46 @@ export function readPage(opts = {}) {
   const blocked = /human verification|are you a (human|robot)|verify (that )?you are (a )?human|captcha|unusual traffic|access denied|just a moment|attention required/i.test(document.title + " " + text.slice(0, 600));
   return { url: location.href, title: document.title, mainSel, ...(blocked ? { blocked: true } : {}), links: textWindow(clean, mainEl, 0, 1200, text).links.slice(0, 15), textLength: text.length, text: text.slice(0, 1200), elements };
 
+  // grep for the agent: search the WHOLE page text (headers, sidebars and component attributes included) and return short
+  // snippets with the nearest heading, instead of putting the page into the prompt.
+  function findInPage(q) {
+    const text = textOf(document.body);
+    const ctx = q.context || 90, cap = q.max || 10;
+    const hits = [];
+    let re = null;
+    try { re = new RegExp(q.pattern, "gi"); } catch {} // not a valid regex: fall back to a plain, case-insensitive text search
+    if (re) {
+      let m;
+      while ((m = re.exec(text)) && hits.length < 80) { hits.push({ pos: m.index, len: Math.max(1, m[0].length) }); if (!m[0].length) re.lastIndex++; }
+    } else {
+      const low = text.toLowerCase(), needle = String(q.pattern).toLowerCase();
+      for (let i = low.indexOf(needle); needle && i >= 0 && hits.length < 80; i = low.indexOf(needle, i + needle.length)) hits.push({ pos: i, len: needle.length });
+    }
+    const heads = [];
+    let from = 0;
+    for (const h of deepAll(document, "h1,h2,h3,h4")) {
+      const t = clean(h.innerText);
+      const p = t ? text.indexOf(t, from) : -1;
+      if (p >= 0) { heads.push({ pos: p, text: t.slice(0, 50) }); from = p; }
+    }
+    const matches = [];
+    let last = -1e9;
+    for (const h of hits) {
+      if (h.pos - last < ctx) continue; // overlaps the previous snippet
+      last = h.pos;
+      const head = heads.filter((x) => x.pos <= h.pos).pop();
+      matches.push({ pos: h.pos, heading: head ? head.text : "", snippet: text.slice(Math.max(0, h.pos - ctx), h.pos + h.len + ctx) });
+      if (matches.length >= cap) break;
+    }
+    let near = [];
+    if (hits.length <= 3) { // few or no matches: tell the model what the numbers on this page are called
+      const seen = {};
+      for (const m of text.slice(0, 40000).matchAll(/[0-9][0-9,.]*[kKmM]?[ ]+([a-z]{3,})|([a-z][a-z-]{2,})[ =:]+[$€₪£]?[0-9]/gi)) { const w = (m[1] || m[2]).toLowerCase(); seen[w] = (seen[w] || 0) + 1; }
+      near = Object.entries(seen).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([w]) => w);
+    }
+    return { ok: true, total: text.length, count: hits.length, matches, near };
+  }
+
   // Text window for the "read" tool, plus the links whose titles appear in that window (so notes can cite them).
   function textWindow(clean, root, offset, limit, preText) {
     const text = preText === undefined ? textOf(root) : preText;
@@ -159,7 +225,7 @@ export function readPage(opts = {}) {
       if ((t.length < 20 && !stamp) || !/^https?:/.test(a.href) || !win.includes(t.slice(0, 25))) continue;
       let u;
       try { u = new URL(a.href); } catch { continue; }
-      const h = u.origin + u.pathname.replace(/\/ref=.*$/, "") + (u.hostname.includes("youtube") ? u.search : "");
+      const h = u.origin + u.pathname.replace(/\/ref=.*$/, "") + (u.pathname.split("/").filter(Boolean).length <= 1 ? u.search : "");
       if (have.has(h)) continue;
       have.add(h);
       links.push({ t: t.slice(0, 70), h: h.slice(0, 140) });
@@ -257,14 +323,38 @@ export function listFilters(opts = {}) {
 
 // click / type / press / scroll on elements tagged by readPage.
 export async function applyAction(a) {
-  // looks inside open shadow roots too (web components such as Reddit's)
+  // looks inside open shadow roots too (web components)
   const deepFind = (root, sel) => {
     const hit = root.querySelector(sel);
     if (hit) return hit;
     for (const el of root.querySelectorAll("*")) if (el.shadowRoot) { const r = deepFind(el.shadowRoot, sel); if (r) return r; }
     return null;
   };
-  const find = (ref) => deepFind(document, '[data-agent-ref="' + CSS.escape(String(ref || "")) + '"]');
+  const find = (ref) => {
+    const raw = String(ref ?? "").trim();
+    const tagged = deepFind(document, '[data-agent-ref="' + CSS.escape(raw) + '"]');
+    if (tagged || /^[ef][0-9]+$/i.test(raw)) return tagged;
+    // a name instead of a ref ("search-bar", "Add to cart"): the visible interactive element whose label matches best
+    const low = raw.toLowerCase();
+    if (low.length < 2) return null;
+    const SEL = 'a,button,input,textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]';
+    const all = [];
+    const collect = (root) => { all.push(...root.querySelectorAll(SEL)); for (const el of root.querySelectorAll("*")) if (el.shadowRoot) collect(el.shadowRoot); };
+    collect(document);
+    let best = null, bestScore = 0;
+    for (const el of all) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      // every name the element has: its label, text, placeholder, title, name attribute and id
+      const names = [el.getAttribute("aria-label"), el.innerText, el.getAttribute("placeholder"), el.getAttribute("title"), el.getAttribute("name"), el.id].map((x) => String(x || "").replace(/'+chr(92)+'s+/g, " ").trim().toLowerCase()).filter(Boolean);
+      for (const l of names) {
+        if (l !== low && !l.includes(low) && !low.includes(l)) continue;
+        const score = (l === low ? 3 : 1) + 1 / (1 + l.length);
+        if (score > bestScore) { best = el; bestScore = score; }
+      }
+    }
+    return best;
+  };
   if (a.tool === "filter") { // tick or untick one filter found by `filters`
     const el = find(a.ref);
     if (!el) return { ok: false, error: "no filter " + a.ref + " (call filters first, then use its f-refs)" };
@@ -387,12 +477,27 @@ export async function applyAction(a) {
 
 // Splits the readable content into sections by headings; nav/footer/aside are skipped. Used by open_many.
 export function buildSections() {
+  const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
   const SKIP = "script,style,noscript,svg,template,iframe,nav,footer,header,[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true]";
-  const ASIDE = "aside,[role=complementary]"; // kept, as one trailing "(sidebar)" section: GitHub keeps the star count there
+  const ASIDE = "aside,[role=complementary]"; // kept, as one trailing "(sidebar)" section: facts such as counters often live there
   // Web components (keep in sync with readPage): innerText cannot see inside shadow roots, and custom elements keep data
   // such as a post's score in attributes. textOfNode returns the flat-tree text, including those attributes.
-  const WIDGET_ATTRS = ["post-title", "author", "subreddit-prefixed-name", "score", "comment-count", "created-timestamp", "permalink"];
-  const isWidget = (e) => e.tagName.includes("-") && (e.shadowRoot || WIDGET_ATTRS.some((k) => e.hasAttribute(k)));
+  // Web components keep their data (a score, a count, a timestamp) in attributes that innerText cannot show. Read the
+  // data-like ones: skip boilerplate names and values that are long or already part of the element's visible text.
+  const NOISE = /telemetry|analytics|tracking|experiment|bundle|event|source|noun|action/i; // names of instrumentation, not data
+  const BOILER = /^(class|id|style|slot|role|tabindex|hidden|lang|dir|href|src|srcset|target|rel|part|is|name|type|aria-.*|data-.*|on.*)$/;
+  const dataAttrs = (e) => {
+    const own = clean(e.textContent || "");
+    const out = [];
+    for (const a of e.attributes) {
+      const v = a.value.trim();
+      if (BOILER.test(a.name) || NOISE.test(a.name) || !v || v.length > 80 || own.includes(v) || (!/[0-9 /]/.test(v) && /^[a-z][a-z_-]*$/i.test(v))) continue; // identifiers like "sort_switch" are not data
+      out.push(a.name + "=" + v);
+      if (out.length >= 6) break;
+    }
+    return out;
+  };
+  const isWidget = (e) => e.tagName.includes("-") && (e.shadowRoot || [...e.attributes].some((a) => !BOILER.test(a.name) && /[0-9]/.test(a.value)));
   const containsWidget = (root) => {
     let n = 0;
     if (isWidget(root)) return true;
@@ -411,7 +516,7 @@ export function buildSections() {
       const cs = getComputedStyle(node);
       if (cs.display === "none" || cs.visibility === "hidden") return;
       if (tag.includes("-")) {
-        const a = WIDGET_ATTRS.filter((k) => node.hasAttribute(k)).map((k) => k + "=" + node.getAttribute(k));
+        const a = dataAttrs(node);
         if (a.length) out.push("[" + a.join(" | ") + "]");
       }
       if (tag === "slot") {

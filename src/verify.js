@@ -1,6 +1,6 @@
 // Selection check: for "top N / best / cheapest / latest" tasks, ask once whether the draft answer really lists the right
 // items from the notes, and rewrite it from the right ones when it does not. A small local model often picks the wrong
-// items from a long list (Reddit's top 5 once skipped the 360-point post); the data was in the notes, the choice was wrong.
+// items from a long list (a top-5 once skipped the highest-scoring post); the data was in the notes, the choice was wrong.
 // It costs one short model call (about 4 s) and only runs when there were more candidate lines than a typical answer needs.
 
 import { state } from "./state.js";
@@ -47,4 +47,21 @@ export async function checkSelection(task, mem, report) {
   } catch (e) { if (e.stopped) throw e; }
   logEvent("selection_check", { ok: false, changed: false, why: clip(verdict.why, 200) });
   return report;
+}
+
+// Completeness gate: a task that ranks items ("top", "best", "cheapest", "most") is often answered after seeing only the first
+// screen of a long list, and the answer then ranks just those items. Before accepting a finish the first time, check how much of
+// the page was actually looked at. This does not tell the model what to answer; it tells it what it has not seen.
+const RANKS = /\b(top|best|cheapest|lowest|highest|most|largest|biggest|smallest|latest|newest|first|worst|rated|popular)\b/i;
+
+export function coverageGate(task, mem, page) {
+  if (mem.gated || state.gate !== true || !page || !page.url || !RANKS.test(task)) return "";
+  const total = page.textLength || 0;
+  if (total < 2500) return ""; // a short page was seen whole (the first screen is ~1,200 characters)
+  const read = mem.readEnd[page.url] ? mem.readEnd[page.url].end : 0;
+  const seen = Math.max(read, (page.text || "").length); // the snapshot shows the first part
+  if (seen / total >= 0.5) return "";
+  mem.gated = true; // once per run: never a loop
+  return "NOT YET: the task ranks items, but you have looked at only " + Math.round((seen / total) * 100) + "% of this page (" + seen + " of " + total + " characters). " +
+    "If the site's own order is the answer, you can finish now. If you must compare items by a number (points, price, score), cover the rest first: read, find, or rank over your Notes.";
 }

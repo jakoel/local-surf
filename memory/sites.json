@@ -4,9 +4,8 @@
   "reddit.com": {
    "name": "Reddit",
    "tips": [
-    "Top posts: navigate https://www.reddit.com/r/<sub>/top/?t=day (t=week, month, year, all). Search: https://www.reddit.com/search/?q=<query>&sort=top&t=month",
-    "Post cards show score=N and comment-count=N in the page text; post links look like /r/<sub>/comments/<id>/<slug>/",
-    "open_many shows only the first ~3 posts (lazy loading): for 5 or more use navigate, read, then scroll and read again (do not scroll before the first read)"
+    "Listings: /r/<sub>/<sort>/?t=<period> with sort = hot, new, top, rising and period = hour, day, week, month, year, all. Search: /search/?q=<query>",
+    "Posts load as the page scrolls. Vote and comment counts are not visible text; they are attributes of each post element"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -18,9 +17,8 @@
   "x.com": {
    "name": "X (Twitter)",
    "tips": [
-    "Profile: https://x.com/<handle>. Latest posts for a search: https://x.com/search?q=<query>&f=live (f=top for popular)",
-    "Posts do not render in background tabs: use navigate in the main tab, never open_many",
-    "Text reads '<name> @handle · <age>', the post, then its stats; a pinned post comes first. Old posts unload while scrolling: read after each scroll"
+    "Profile: /<handle>. Search: /search?q=<query>&f=<top|live>",
+    "The timeline renders only in a visible tab and drops older posts as you scroll"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -40,11 +38,8 @@
   "amazon.com": {
    "name": "Amazon",
    "tips": [
-    "Search: https://www.amazon.com/s?k=<query>. Cheapest: &s=price-asc-rank; newest: &s=date-desc-rank. Do NOT use &s=review-rank: it floats unrelated items with few ratings (cables for a hub search)",
-    "For best rated keep the default order and prefer items with 1,000+ ratings and 4.5+ stars",
-    "No <main> element: cards read title, rating, then price (a price belongs to the title BEFORE it). Product pages are /dp/<ASIN>; drop everything after the ASIN",
-    "Prices and delivery depend on the Deliver-to country",
-    "The filters (shipping, brand, rating, ...) are in the left panel: use the filters tool, then read"
+    "Search: /s?k=<query>. Sort with &s=<relevance-rank|price-asc-rank|price-desc-rank|review-rank|date-desc-rank>. Product pages: /dp/<ASIN>",
+    "Filters (shipping, brand, rating, ...) are in the left panel. Prices and delivery depend on the delivery country"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -56,7 +51,7 @@
   "aliexpress.com": {
    "name": "AliExpress",
    "tips": [
-    "Product pages are /item/<id>.html: cut the link at '?' (tracking parameters follow). Prices show in US $"
+    "Search: /w/wholesale-<query words joined by dashes>.html. Product pages: /item/<id>.html, with tracking parameters after '?'. Prices are in US dollars by default"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -68,8 +63,7 @@
   "wikipedia.org": {
    "name": "Wikipedia",
    "tips": [
-    "Article: https://en.wikipedia.org/wiki/<Title_with_underscores>. Search: https://en.wikipedia.org/w/index.php?search=<query>",
-    "Dates, developers and other key facts are in the infobox at the top: read the first part of the page before anything else"
+    "Article: /wiki/<Title_with_underscores>. Search: /w/index.php?search=<query>. The infobox at the top of an article holds its key facts"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -81,8 +75,8 @@
   "github.com": {
    "name": "GitHub",
    "tips": [
-    "Repo page https://github.com/<owner>/<repo>: stars and forks are shown in the page header, the latest release at /releases/latest",
-    "Search repos by stars: https://github.com/search?q=<query>&type=repositories&s=stars&o=desc"
+    "Repository: /<owner>/<repo>. Stars, forks and watchers are in the page header; releases are at /releases and /releases/latest",
+    "Search: /search?q=<query>&type=repositories&s=stars&o=desc"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -94,9 +88,8 @@
   "stackoverflow.com": {
    "name": "Stack Overflow",
    "tips": [
-    "Do NOT use stackoverflow.com/search: automated browsing gets a Human verification page there. Most voted by tag: https://stackoverflow.com/questions/tagged/<tag>?tab=votes (e.g. python, list-comprehension); all questions: https://stackoverflow.com/questions?tab=votes",
-    "Open a tag page with navigate (not open_many) and read it: the first question listed is the highest voted",
-    "On a question page the accepted answer is the one with the green check and is listed first; the number beside a post is its votes (not the views)"
+    "The /search page shows a human-verification wall to automated browsing",
+    "Question lists: /questions?tab=<newest|votes|active> and /questions/tagged/<tag>?tab=<newest|votes|active>. On a question page the accepted answer (green check) is listed first"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -108,8 +101,7 @@
   "ycombinator.com": {
    "name": "Hacker News",
    "tips": [
-    "Front page https://news.ycombinator.com lists stories in a ranked order with points and comment counts; newest: /newest; discussion: https://news.ycombinator.com/item?id=<id>",
-    "Search: https://hn.algolia.com/?q=<query>"
+    "Front page: stories in ranked order with points and comment counts. Also /newest, /ask, /show. Item pages: /item?id=<id>. Full-text search: hn.algolia.com"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -124,7 +116,7 @@
   "bbc.com": {
    "name": "BBC",
    "tips": [
-    "Headlines: https://www.bbc.com/news. Article links look like /news/articles/<id>; the front page text gives headline, summary and age"
+    "News front page: /news. Articles: /news/articles/<id>"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -139,7 +131,7 @@
   "imdb.com": {
    "name": "IMDb",
    "tips": [
-    "Top 250: https://www.imdb.com/chart/top/ (text reads '#<rank> <title> <year> ... <rating>'). Search: https://www.imdb.com/find/?q=<query>; title pages are /title/tt<id>/"
+    "Charts: /chart/top. Search: /find/?q=<query>. Title pages: /title/tt<id>/"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -151,7 +143,7 @@
   "arxiv.org": {
    "name": "arXiv",
    "tips": [
-    "Newest papers of a category: https://arxiv.org/list/cs.CL/recent. Paper: https://arxiv.org/abs/<id>. Search: https://arxiv.org/search/?query=<query>&searchtype=all&order=-announced_date_first"
+    "Category listings: /list/<category>/recent. Abstracts: /abs/<id>. Search: /search/?query=<query>&searchtype=all&order=-announced_date_first"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -163,9 +155,8 @@
   "ebay.com": {
    "name": "eBay",
    "tips": [
-    "Search: https://www.ebay.com/sch/i.html?_nkw=<query>. Cheapest first: &_sop=15; ending soonest: &_sop=1. Item pages are /itm/<id>",
-    "Prices show in your local currency (not always USD)",
-    "Sorting by lowest price floats parts and accessories: narrow the category first with the category menu (filters tool)"
+    "Search: /sch/i.html?_nkw=<query>. Sort with &_sop=<12 best match|15 price + shipping lowest|1 ending soonest|10 newly listed>. Item pages: /itm/<id>. Prices are shown in the visitor's currency",
+    "A category menu and other filters are in the side panel"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -177,7 +168,7 @@
   "google.com": {
    "name": "Google",
    "tips": [
-    "Search: https://www.google.com/search?q=<query>. The Page lists every result with url and snippet; use operators site:, filetype:, quotes, and &tbs=qdr:m for the past month"
+    "Search: /search?q=<query>. Operators such as site: and filetype:, and quotes, are supported; &tbs=qdr:<h|d|w|m|y> limits the period"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -190,9 +181,8 @@
    "name": "Booking.com",
    "verified": "2026-12-09",
    "tips": [
-    "Prices appear only when dates are set: https://www.booking.com/searchresults.html?ss=<city>&checkin=<YYYY-MM-DD>&checkout=<YYYY-MM-DD>&group_adults=2&no_rooms=1 (without dates every price is missing)",
-    "Filters (review score, price, facilities) are in the side panel (filters tool); the date calendar is not a filter list",
-    "Hotel pages are /hotel/<cc>/<slug>.html"
+    "Prices appear only when dates are set: /searchresults.html?ss=<place>&checkin=<YYYY-MM-DD>&checkout=<YYYY-MM-DD>&group_adults=<n>&no_rooms=<n>",
+    "Filters (review score, price, facilities) are in the side panel. Hotel pages: /hotel/<country>/<slug>.html"
    ],
    "test": {
     "task": "On booking.com search hotels in Paris for 2 adults from 2026-12-18 to 2026-12-20, apply the 'Very good: 8+' review score filter and list 3 hotels with their prices.",
@@ -204,8 +194,7 @@
    "name": "Yelp",
    "verified": "2026-12-09",
    "tips": [
-    "Search by url: https://www.yelp.com/search?find_desc=<query>&find_loc=<city>; add &sortby=rating (best rated) or &sortby=review_count",
-    "Sorting by rating can float places with few reviews: prefer ones with 100+ reviews"
+    "Search: /search?find_desc=<query>&find_loc=<place>&sortby=<recommended|rating|review_count>"
    ],
    "test": {
     "task": "On yelp.com find the 3 top rated pizza places in New York with their ratings and review counts.",
@@ -217,8 +206,8 @@
    "name": "Tripadvisor",
    "verified": "2026-12-09",
    "tips": [
-    "Do NOT use tripadvisor.com/Search?q=: it renders no results. City restaurant lists are https://www.tripadvisor.com/Restaurants-g<geoId>-<City>.html (Rome is g187791); for another city find its page through a Google site:tripadvisor.com search",
-    "Ratings read 'N.N of 5 bubbles'; each place links to /Restaurant_Review-g<geo>-d<id>-Reviews-<name>.html"
+    "The /Search page renders no results to automated browsing",
+    "Place pages carry a numeric geo id: /Restaurants-g<geoId>-<Place>.html, /Hotels-g<geoId>-<Place>-Hotels.html. Reviews: /Restaurant_Review-g<geoId>-d<id>-Reviews-<name>.html"
    ],
    "test": {
     "task": "On tripadvisor.com find the 3 top restaurants in Rome with their ratings.",

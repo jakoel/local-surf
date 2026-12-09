@@ -9,6 +9,7 @@ export const state = {
   step: 0,              // current step number of the running task
   task: "",             // text of the running task
   guides: true,         // false = hide all site guides for this task (used to measure what they contribute)
+  gate: false,          // true = completeness gate before a ranking task finishes (src/verify.js). Off: no measured gain
   verify: false,        // true = run the selection check (src/verify.js). Off by default: it showed no benefit in the benchmark
   stop: false,          // set by the Stop button; loops check it between steps
   history: [],          // earlier {role, content} turns of the chat (reports are clipped)

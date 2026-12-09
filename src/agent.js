@@ -7,8 +7,8 @@ import { state, cfg, baseUrl } from "./state.js";
 import { MAX_STEPS } from "./config.js";
 import { logEvent, clip } from "./logger.js";
 import { ui } from "./bus.js";
-import { newMem, linkifyReport } from "./memory.js";
-import { checkSelection } from "./verify.js";
+import { newMem, linkifyReport, glance } from "./memory.js";
+import { checkSelection, coverageGate } from "./verify.js";
 import { askModel, finalReport, reflectOnSite } from "./llm.js";
 import { siteKey, learnMain, isSearchEngine } from "./sites.js";
 import { perform } from "./tools.js";
@@ -34,6 +34,9 @@ async function finishForced(mem, why) {
   logEvent("finish", { forced: why, notes: mem.notes.length, report: clip(text, 2000) });
   ui.addMsg("bot", text, true);
 }
+
+// Tools whose errors mean "I called you wrongly", not "the page or the browser failed".
+const SOFT_TOOLS = new Set(["find", "rank", "outline", "read_section", "note", "site_note", "filters"]);
 
 export async function runAgent(task) {
   const mem = newMem(task);
@@ -98,6 +101,13 @@ export async function runAgent(task) {
     if (state.stop) { logEvent("stopped"); ui.addMsg("step", "Stopped."); return; }
 
     if (a.tool === "finish") {
+      const gate = coverageGate(task, mem, page); // a ranking task finished after seeing only the top of a long page: say so once
+      if (gate) {
+        logEvent("coverage_gate", { gate: clip(gate, 300) });
+        mem.log.push({ act: '{"tool":"finish"}', res: gate });
+        ui.addMsg("step", "↻ checking that the whole list was covered");
+        continue;
+      }
       let report = String(a.report || a.summary || "(no report)");
       if (mem.notes.length && /[ ,;:(\[-]$/.test(report)) { // cut off mid-sentence: write it again from the notes
         logEvent("truncated_report", { report: clip(report, 300) });
@@ -120,6 +130,7 @@ export async function runAgent(task) {
       return;
     }
 
+    if (a.tool === "navigate" || a.tool === "back") glance(mem, page); // do not forget what the page we are leaving showed
     const card = ui.step(a) || { done() {} };
     const t1 = performance.now();
     logEvent("tool_call", { step: n, tool: a.tool, args: clip(a, 600) });
@@ -143,7 +154,7 @@ export async function runAgent(task) {
     });
     card.done(r.ok, r.ok ? r.result : r.error);
     fails = r.ok ? 0 : fails + 1;
-    lastFailed = !r.ok;
+    lastFailed = !r.ok && !SOFT_TOOLS.has(a.tool); // a wrong argument to a lookup tool (unknown page, no such metric) is not trouble: no reasoning call for it
     if (fails >= 3) {
       logEvent("aborted", { reason: "3 failed actions in a row" });
       ui.addMsg("step err", "✕ 3 failed actions in a row, writing the answer from what was gathered");

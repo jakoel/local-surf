@@ -2,7 +2,7 @@
 // A profile is small: the CSS selector where the page's main content lives (found by code, not by the model)
 // and a few short tips (written by the model after a successful visit, or with the site_note tool).
 //
-// sites = { "amazon.com": { updated: <ms>, main: "#search", notes: ["tip", ...] } }
+// sites = { "<domain>": { updated: <ms>, main: "<css selector>", notes: ["tip", ...] } }
 
 import { api, state } from "./state.js";
 import { logEvent } from "./logger.js";
@@ -12,7 +12,7 @@ const NOTE_LEN = 200;     // chars per tip
 const MAX_AGE_DAYS = 60;  // profiles not refreshed for this long are forgotten (sites change)
 
 // The page reader already tries these on every page, so remembering one of them would add nothing.
-const DEFAULT_MAIN = ["main", "[role=main]", "#dp", "#search", "#main-content", "#content"];
+const DEFAULT_MAIN = ["main", "[role=main]"];
 
 let sites = {};
 
@@ -116,7 +116,7 @@ export function guideKeys(task, url) {
     const base = k.split(".")[0];
     const aliases = (((seeds[k] || {}).aliases) || []).map((x) => x.toLowerCase()); // curated, so even "bbc" is safe to match
     const hit = (n) => (n.includes(" ") ? t.includes(n) : words.includes(n));
-    if (t.includes(k) || (base.length >= 4 && hit(base)) || aliases.some((a) => a.length >= 3 && hit(a))) keys.add(k);
+    if (t.includes(k) || (base.length >= 4 && hit(base)) || (base.length >= 5 && words.some((w) => w.includes(base))) || aliases.some((a) => a.length >= 3 && hit(a))) keys.add(k); // a longer word that contains the name also counts
   }
   return [...keys];
 }

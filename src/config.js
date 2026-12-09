@@ -18,6 +18,9 @@ Tools, with the exact JSON to send:
 {"tool":"read"} read the next unread part of the current page text (call again for more; scroll first when it says nothing new)
 {"tool":"note","text":"fact","url":"source url"} save a finding
 {"tool":"click","ref":"e1"} {"tool":"type","ref":"e2","text":"...","submit":true} {"tool":"press","key":"Enter"} {"tool":"scroll","direction":"down"} (add "ref":"e3" to scroll inside that element) {"tool":"back"}
+{"tool":"find","pattern":"stars|forks","page":"p2"} search the whole current page (or an opened page pN, or "all") for a word or regex: returns short snippets with the section they are in and saves them to Notes. Use it to look up one fact instead of reading the page
+{"tool":"outline"} the page you are on as a tree of sections (it becomes pN: read_section and find work on it)
+{"tool":"rank","by":"score","n":5,"order":"desc"} sort the Notes by a number the items carry (score, points, price, rating, stars) and return the top n: use it for best, cheapest, highest or most tasks before you write the report
 {"tool":"filters"} list the page's filters and sort menus (side-panel facets such as free shipping or review score, tagged f1, f2...) {"tool":"filter","ref":"f3","on":true} tick or untick one (ref = its f-ref or its visible name, e.g. "Very good") {"tool":"select","ref":"f9","value":"Price: Low to High"} choose a menu option. To narrow results use the page's own filters, not guessed url parameters, then read again
 {"tool":"site_note","text":"short tip"} save a tip about the CURRENT site for future visits (where its content is, what to skip, how to read or act on it); no personal data
 {"tool":"finish","report":"Markdown answer ending with a Sources list of [title](url)"}

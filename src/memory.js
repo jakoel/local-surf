@@ -8,7 +8,7 @@
 // }
 
 // seen: normalized note lines (to drop repeats); readEnd: where the last `read` of each url ended; idle: steps since the last new note
-export const newMem = (task) => ({ task, summary: "", notes: [], pages: [], log: [], seen: new Set(), readEnd: {}, idle: 0, pageLinks: [] });
+export const newMem = (task) => ({ task, summary: "", notes: [], pages: [], log: [], seen: new Set(), readEnd: {}, idle: 0, pageLinks: [], glanced: new Set(), visits: {}, gated: false });
 
 // Every line of every note gets one running number, so "5 posts" can be checked by counting. The source url ends each note.
 export function notesText(notes) {
@@ -106,4 +106,15 @@ export function linkifyReport(report, notes, pageLinks = []) {
     }
   }
   return out;
+}
+
+// Leaving a page: keep what its first screen showed (once per page; notes from a read can miss what the header says), so the facts on the first screen are not
+// forgotten when it navigates to the next page. Without this a two-page comparison loops A, B, A, B: the model has
+// to re-read A because nothing about it was saved. At most 5 pages, and only the start of the text.
+export function glance(mem, page) {
+  if (!page || !page.url || !page.text || mem.glanced.has(page.url) || mem.glanced.size >= 5) return;
+  mem.glanced.add(page.url);
+  const title = (page.title || page.url).slice(0, 60);
+  const line = title + ": " + page.text.replace(/\s+/g, " ").slice(0, 360);
+  mem.notes.push({ text: "seen " + line, lines: [line], url: page.url });
 }

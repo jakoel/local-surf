@@ -75,12 +75,15 @@ async function settle() {
   }
 }
 
+const goneTab = (e) => /invalid tab id|no tab with id/i.test(String((e && e.message) || e));
+
 export async function navigate(url) {
-  const id = await ensureTab();
-  const prev = (await api.tabs.get(id)).url;
-  await api.tabs.update(id, { url });
+  let id = await ensureTab();
+  let prev;
+  try { prev = (await api.tabs.get(id)).url; await api.tabs.update(id, { url }); }
+  catch (e) { if (!goneTab(e)) throw e; state.agentTabId = null; id = await ensureTab(); prev = (await api.tabs.get(id)).url; await api.tabs.update(id, { url }); } // the tab was closed under us: open a new one once
   await waitForLoad(id, prev);
-  await settle(); // single-page apps (x.com, reddit) fill in their content after the load event
+  await settle(); // single-page apps fill in their content after the load event
   const t = await api.tabs.get(id);
   return { title: t.title || "", url: t.url };
 }
@@ -131,6 +134,15 @@ export function finishSections(raw) {
 }
 
 // Open a URL in a temporary background tab, split it into sections, close the tab.
+// Sections of the page in the agent tab (same shape as readInNewTab returns for a page opened in a new tab).
+export async function currentPageSections() {
+  const id = await ensureTab();
+  const t = await api.tabs.get(id);
+  const r = await inTab(buildSections);
+  const sections = finishSections((r && r.sections) || []);
+  return { url: t.url, title: t.title || "", total: sections.reduce((n, s) => n + s.text.length, 0), sections };
+}
+
 export async function readInNewTab(url) {
   let tab;
   try {

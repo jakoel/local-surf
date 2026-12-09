@@ -156,18 +156,24 @@ export async function rememberFacts(mem, page, label, text, words = 60, links = 
         "\n\nList only the facts that help with the task, one short line each, in at most " + words + " words, plain text. " +
         "For posts, products or other list items write one line per item: [time or date if shown] author or title: key content and numbers. Keep timestamps, they show which items are newest. " +
         "A price, rating or stat belongs to the item title BEFORE it in the text, never the one after; the text may start in the middle of an item, so ignore a leading fragment without a title. " +
-        "Add the item's url from the links when one matches. Use only numbers and facts that appear in the text; when a requested value (score, price, count, date) is not shown, write 'not shown' and never guess. If nothing new helps, write: nothing relevant."
+        "Add the item's url from the links when one matches. Use only numbers and facts that appear in the text and never guess. If a requested value is not in the text, leave it out: do not write that it is missing. If nothing new helps, write: nothing relevant."
     }], false, { num_predict: Math.round(words * 4), temperature: 0.1 }, { think: false });
     facts = (data.message?.content || "").trim();
   } catch (e) { if (e.stopped) throw e; }
   if (!facts) facts = text.slice(0, 300).replace(/\s+/g, " ");
   // keep only lines not already in the notes (reads overlap, and feeds repeat items)
   const norm = (l) => l.toLowerCase().replace(/https?:[^ ]+/g, "").replace(/[^\p{L}\p{N}$%]+/gu, " ").trim().slice(0, 80);
-  const fresh = /^nothing (relevant|new)/i.test(facts) ? [] : facts.split("\n").map((l) => l.replace(/^[-*• ]+/, "").replace(/^[0-9]+[.)] /, "").trim()).filter((l) => l && !mem.seen.has(norm(l)));
+  // "star count not shown" says the SECTION lacks a fact, not that the page does; stored as a note it misleads every later step
+  // (the agent keeps re-opening pages to find something its own notes claim is absent). Drop those clauses, and lines left empty.
+  const ABSENT = /[,;]?[ ]*[a-z][a-z ]{0,30}[ ](not shown|not displayed|not available|not mentioned|not provided)[ .]*/gi;
+  const clean = (l) => l.replace(ABSENT, " ").replace(/[ ]+/g, " ").replace(/[ ,;:]+$/, "").trim();
+  const fresh = /^nothing (relevant|new)/i.test(facts) ? [] : facts.split("\n").map((l) => clean(l.replace(/^[-*• ]+/, "").replace(/^[0-9]+[.)] /, "").trim())).filter((l) => l.length > 12 && (/[0-9]/.test(l) || l.split(" ").length >= 6) && !mem.seen.has(norm(l))); // a line with no number and almost no words carries nothing
   if (!fresh.length) { logEvent("extract", { page: page.id, label, facts: "(nothing new)" }); return ""; }
   fresh.forEach((l) => mem.seen.add(norm(l)));
-  facts = fresh.join("\n");
-  mem.notes.push({ text: page.id + " " + label + ": " + facts.slice(0, words * 8), lines: fresh, url: page.url });
+  let kept = [], size = 0;
+  for (const l of fresh) { if (size + l.length > words * 8 && kept.length) break; kept.push(l); size += l.length + 1; } // cut at a line boundary, never mid-item
+  facts = kept.join(String.fromCharCode(10));
+  mem.notes.push({ text: page.id + " " + label + ": " + facts, lines: fresh, url: page.url });
   logEvent("extract", { page: page.id, label, facts: clip(facts, 500) });
   ui.addMsg("step", "📝 " + page.id + " " + label + " → " + facts.slice(0, 160));
   return facts;

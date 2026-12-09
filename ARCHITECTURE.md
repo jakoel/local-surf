@@ -79,6 +79,9 @@ ui ──▶ agent ──▶ tools ──▶ reader ──▶ llm ──▶ memo
 | `read_section {page, sections}` / `{reads:[…]}` | reader.readSection | Max 4 sections per call, `SECTION_CAP` chars each; text comes from memory, no tab needed |
 | `read` | tools.read -> page.readPage (window mode) | Returns the next UNREAD part of the page text (position tracked in `mem.readEnd`; the model picks no offsets). Says so when nothing new has loaded; an explicit earlier `offset` re-reads |
 | `note {text,url}` | tools.note | Model-written note |
+| `find {pattern,page?}` | tools.findTool -> page.readPage (find mode) / stored sections | A grep over the whole page (or an opened page `pN`, or `all`): short snippets with their heading, saved to Notes. Looks things up instead of reading the page into the prompt |
+| `outline` | tools.outlineTool -> reader.adoptCurrentPage | The page in the tab as a tree of sections; it becomes `pN`, so `read_section` and `find` work on it without reopening it |
+| `rank {by,n,order}` | tools.rankTool | Sorts the Notes by a number the items carry (score, points, price, rating, stars) and returns the top n, deduplicated. Exact work the model does unreliably |
 | `filters` `filter {ref,on}` `select {ref,value}` | tools.js -> page.listFilters / page.applyAction | `filters` lists checkboxes, radios, facet links and `<select>`s (also in side panels outside the viewport) as `f1…`; `filter` ticks or unticks one and reports the new state; `select` picks a menu option |
 | `click` `type` `press` `scroll` `back` | page.applyAction / browser.goBack | Scroll is human-like (varied distance, eased over ~0.5-1.4 s, inner containers supported); a hidden tab cannot animate, so the *Show the agent tab while it scrolls* setting (`cfg.watch`) brings it to the front |
 | `finish {report}` | agent.runAgent | Ends the run |

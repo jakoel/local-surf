@@ -93,6 +93,17 @@ const HOLDOUT = [
     truth: async () => ({}), check: (r) => result({ year: /1889/.test(r), height: /3(30|24)/.test(r) }) },
   { id: "h7-python", task: "On python.org find the release date of Python 3.11.0.",
     truth: async () => ({}), check: (r) => result({ date: /Oct(ober)?[.]? 24,? 2022|2022-10-24|24 Oct(ober)? 2022/i.test(r) }) },
+  { id: "h9-lobsters", task: "What are the top 3 stories on lobste.rs right now with their scores?",
+    // "top" is ambiguous (page order or highest score): either reading passes when titles and scores are right
+    truth: async () => (await getJson("https://lobste.rs/hottest.json")).slice(0, 10).map((s) => ({ title: s.title, score: s.score })),
+    check: (r, t) => { const n = norm(r); const ok = (items) => items.every((s) => n.includes(norm(s.title).slice(0, 25)) && near(r, s.score, 0.1)); return result({ pageOrderOrScoreOrder: ok(t.slice(0, 3)) || ok([...t].sort((a, b) => b.score - a.score).slice(0, 3)) }); } },
+  { id: "h10-so-votes", task: "What are the 3 highest voted questions tagged 'regex' on Stack Overflow? Give their titles and vote counts.",
+    truth: async () => (await getJson("https://api.stackexchange.com/2.3/questions?order=desc&sort=votes&tagged=regex&site=stackoverflow&pagesize=3")).items.map((q) => ({ title: q.title.replace(/&#39;/g, "'").replace(/&quot;/g, '"'), score: q.score })),
+    check: (r, t) => result({ titles: t.filter((q) => has(r, q.title.slice(0, 28))).length >= 2, scores: t.filter((q) => near(r, q.score, 0.03)).length >= 2 }) },
+  { id: "h11-hn-ask", task: "What are the top 3 Ask HN posts right now with their points?",
+    // only posts titled "Ask HN" count, as the question says; either reading of "top" passes
+    truth: async () => { const ids = (await getJson("https://hacker-news.firebaseio.com/v0/askstories.json")).slice(0, 25); const items = await Promise.all(ids.map((i) => getJson("https://hacker-news.firebaseio.com/v0/item/" + i + ".json"))); return items.filter((s) => /^Ask HN/i.test(s.title)).slice(0, 10); },
+    check: (r, t) => { const n = norm(r); const ok = (items) => items.every((s) => n.includes(norm(s.title).slice(0, 25)) && near(r, s.score, 0.1)); return result({ pageOrderOrPointsOrder: ok(t.slice(0, 3)) || ok([...t].sort((a, b) => b.score - a.score).slice(0, 3)) }); } },
   { id: "h8-search", task: "Find the 3 most starred GitHub repositories about 'rust web framework' and give their star counts.",
     truth: async () => (await getJson("https://api.github.com/search/repositories?q=rust+web+framework&sort=stars&order=desc&per_page=4")).items.map((i) => ({ name: i.full_name, stars: i.stargazers_count })),
     check: (r, t) => result({ two_of_three: t.slice(0, 3).filter((x) => has(r, x.name) || has(r, x.name.split("/")[1])).length >= 2 }) }
@@ -124,9 +135,9 @@ const ACTIVE = SET === "holdout" ? HOLDOUT : SET === "all" ? [...QUESTIONS, ...H
       let verdict;
       try { verdict = truth !== null ? q.check(report, truth) : q.fallback ? q.fallback(report) : { pass: null, checks: { noTruth: true } }; } catch (e) { verdict = { pass: false, checks: { checkError: String(e.message) } }; }
       const seconds = Math.round((Date.now() - t0) / 1000);
-      const row = { id: q.id, run, seconds, steps: ev.filter((e) => e.type === "tool_call").length, status: res && res.result ? res.result.status : err || "?", pass: verdict.pass, checks: verdict.checks, selection: ev.filter((e) => e.type === "selection_check").map((e) => ({ ok: e.ok, changed: e.changed })), report };
+      const row = { id: q.id, run, seconds, steps: ev.filter((e) => e.type === "tool_call").length, promptTokens: ev.filter((e) => e.type === "model").reduce((n, e) => n + (e.prompt_tokens || 0), 0), toolFails: ev.filter((e) => e.type === "tool_result" && (e.ok === false || /FAILED/.test(e.result || ""))).length, status: res && res.result ? res.result.status : err || "?", pass: verdict.pass, checks: verdict.checks, selection: ev.filter((e) => e.type === "selection_check").map((e) => ({ ok: e.ok, changed: e.changed })), report };
       results.push(row);
-      console.log("  run " + run + ": " + (row.pass === true ? "PASS" : row.pass === null ? "n/a " : "FAIL") + " " + String(seconds).padStart(4) + "s " + String(row.steps).padStart(2) + " steps " + JSON.stringify(verdict.checks));
+      console.log("  run " + run + ": " + (row.pass === true ? "PASS" : row.pass === null ? "n/a " : "FAIL") + " " + String(seconds).padStart(4) + "s " + String(row.steps).padStart(2) + " steps" + (row.toolFails ? " [" + row.toolFails + " tool failures]" : "") + " " + JSON.stringify(verdict.checks));
       fs.writeFileSync(path.join(dir, "results.json"), JSON.stringify(results, null, 1));
     }
   }
