@@ -3,57 +3,14 @@
 // runAgent(task): repeat { snapshot the page -> ask the model for ONE action -> perform it -> log it }
 // until the model calls finish, the user presses Stop, or a limit/failure threshold is hit.
 
-import { api, state, cfg, baseUrl } from "./state.js";
+import { state, cfg, baseUrl } from "./state.js";
 import { MAX_STEPS } from "./config.js";
 import { logEvent, clip } from "./logger.js";
 import { ui } from "./bus.js";
 import { newMem } from "./memory.js";
-import { askModel, finalReport, rememberFacts } from "./llm.js";
-import { openMany, readSection } from "./reader.js";
-import { snapshot, inTab, navigate, goBack, currentUrl, sleep } from "./browser.js";
-import { pageText, applyAction } from "./page.js";
-
-// Executes one action. Returns { ok, result? , error? } and never throws for expected problems.
-async function perform(a, mem) {
-  if (a.tool === "note") {
-    if (!a.text) return { ok: false, error: "missing text" };
-    mem.notes.push({ text: String(a.text).slice(0, 500), url: String(a.url || (await currentUrl()) || "") });
-    return { ok: true, result: "saved note " + mem.notes.length };
-  }
-  if (a.tool === "navigate") {
-    let raw = a.url ?? a.href ?? a.link ?? a.target ?? a.address;
-    if (!raw && (a.query || a.q)) raw = "https://duckduckgo.com/html/?q=" + encodeURIComponent(a.query || a.q);
-    let u;
-    try { u = new URL(String(raw)); } catch { return { ok: false, error: 'navigate needs {"url":"https://..."}; you sent ' + JSON.stringify(a).slice(0, 150) }; }
-    if (u.protocol !== "http:" && u.protocol !== "https:") return { ok: false, error: "only http(s) urls allowed" };
-    const t = await navigate(u.href);
-    return { ok: true, result: "loaded " + t.title + " <" + t.url + ">" };
-  }
-  if (a.tool === "back") { await goBack(); return { ok: true }; }
-  if (a.tool === "read") {
-    const r = await inTab(pageText, [Math.max(0, (parseInt(a.offset, 10) || 0) - 250), 6000]);
-    // distil it right away: raw text is shown once, the facts stay in notes (a feed scrolls away and is gone)
-    if (r.text.length > 200) {
-      const url = (await currentUrl()) || "";
-      await rememberFacts(mem, { id: "read", title: url, url }, "text " + r.offset + "-" + (r.offset + r.text.length), r.text, 140, r.links);
-    }
-    const end = r.offset + r.text.length;
-    return { ok: true, result: "text[" + r.offset + "/" + r.total + "]: " + r.text + (end < r.total ? " [" + (r.total - end) + " chars unread; read offset " + end + " for more]" : " [end of page]") };
-  }
-  if (a.tool === "open_many") return openMany(a.urls, mem);
-  if (a.tool === "read_section") return readSection(a, mem);
-  // click / type / press / scroll run inside the page
-  if (a.tool === "scroll" && cfg.watch && state.agentTabId) { try { await api.tabs.update(state.agentTabId, { active: true }); } catch {} }
-  const sig = async () => (await inTab(pageText, [0, 400])).text;
-  const before = a.tool === "click" ? await sig().catch(() => "") : "";
-  const r = await inTab(applyAction, [a]);
-  if (a.tool === "click") {
-    await sleep(1200);
-    if (r.ok) { const after = await sig().catch(() => ""); r.result = after !== before ? "ok, the page content changed" : "ok, but nothing visibly changed (do not repeat this click)"; }
-  }
-  if (a.tool === "scroll") await sleep(450); // let lazy content load
-  return r;
-}
+import { askModel, finalReport } from "./llm.js";
+import { perform } from "./tools.js";
+import { snapshot, sleep } from "./browser.js";
 
 // Adaptive reasoning: routine steps run without thinking (~10x faster). Thinking switches on when there is
 // material to synthesize, after a failure, or in a long run, where judgement ("am I done?") matters.

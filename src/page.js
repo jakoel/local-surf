@@ -4,8 +4,11 @@
 
 // Snapshot for the model: visible interactive elements (tagged data-agent-ref), page text, and on search-engine
 // pages the full list of organic results.
-export function readPage() {
+export function readPage(opts = {}) {
   const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  // Prefer the page's main content over site chrome (nav bars, footers, sidebars). Shared by every mode below.
+  const mainEl = (() => { const m = document.querySelector("main,[role=main],#dp,#search,#main-content,#content"); return m && (m.innerText || "").trim().length > 300 ? m : document.body; })();
+  if (opts.window) return textWindow(clean, mainEl, opts.window[0], opts.window[1]);
   const ENGINE = /(^|\.)(google|bing|duckduckgo|yahoo|brave|startpage|ecosia|qwant)\.[a-z.]+$/;
   const host = location.hostname.replace(/^www\./, "");
   const isSearch = ENGINE.test(host) && (/[?&](q|p|query)=/.test(location.search) || location.pathname.startsWith("/html"));
@@ -50,8 +53,6 @@ export function readPage() {
   }
 
   const nodes = document.querySelectorAll('a,button,input,textarea,select,summary,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]');
-  // Prefer the page's main content over site chrome (nav bars, footers, sidebars).
-  const mainEl = (() => { const m = document.querySelector("main,[role=main],#dp,#search,#main-content,#content"); return m && (m.innerText || "").trim().length > 300 ? m : document.body; })();
   const elements = [];
   const maxEl = results ? 12 : 30;
   const seen = [];
@@ -90,31 +91,28 @@ export function readPage() {
     elements.push(item);
   }
   if (results) return { url: location.href, title: document.title, results, ...(next ? { next } : {}), elements };
-  const text = (mainEl ? mainEl.innerText : "").replace(/\s+/g, " ").trim();
+  const text = clean(mainEl.innerText);
   return { url: location.href, title: document.title, textLength: text.length, text: text.slice(0, 1200), elements };
-}
 
-// Plain text of the page, a window of it (used by the "read" tool).
-export function pageText(offset, limit) {
-  const m = document.querySelector("main,[role=main],#dp,#search,#main-content,#content");
-  const root = m && (m.innerText || "").trim().length > 300 ? m : document.body;
-  const text = (root ? root.innerText : "").replace(/\s+/g, " ").trim();
-  // Long link titles with their (tracking-free) urls, so notes can cite the exact product/article page.
-  const win = text.slice(offset, offset + limit);
-  const links = [], have = new Set();
-  let scanned = 0;
-  for (const a of root ? root.querySelectorAll("a[href]") : []) {
-    if (++scanned > 800 || links.length >= 40) break;
-    const t = (a.innerText || a.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
-    if (t.length < 20 || !/^https?:/.test(a.href) || !win.includes(t.slice(0, 25))) continue; // only links whose title is in this window
-    let u;
-    try { u = new URL(a.href); } catch { continue; }
-    const h = u.origin + u.pathname.replace(/\/ref=.*$/, "") + (u.hostname.includes("youtube") ? u.search : "");
-    if (have.has(h)) continue;
-    have.add(h);
-    links.push({ t: t.slice(0, 70), h: h.slice(0, 140) });
+  // Text window for the "read" tool, plus the links whose titles appear in that window (so notes can cite them).
+  function textWindow(clean, root, offset, limit) {
+    const text = clean(root ? root.innerText : "");
+    const win = text.slice(offset, offset + limit);
+    const links = [], have = new Set();
+    let scanned = 0;
+    for (const a of root ? root.querySelectorAll("a[href]") : []) {
+      if (++scanned > 800 || links.length >= 40) break;
+      const t = clean(a.innerText || a.getAttribute("aria-label"));
+      if (t.length < 20 || !/^https?:/.test(a.href) || !win.includes(t.slice(0, 25))) continue;
+      let u;
+      try { u = new URL(a.href); } catch { continue; }
+      const h = u.origin + u.pathname.replace(/\/ref=.*$/, "") + (u.hostname.includes("youtube") ? u.search : "");
+      if (have.has(h)) continue;
+      have.add(h);
+      links.push({ t: t.slice(0, 70), h: h.slice(0, 140) });
+    }
+    return { ok: true, total: text.length, offset, text: win, links };
   }
-  return { ok: true, total: text.length, offset, text: win, links };
 }
 
 // click / type / press / scroll on elements tagged by readPage.

@@ -24,7 +24,9 @@ src/
   browser.js         Everything that touches tabs: agent tab, navigate, snapshot, parallel page reading
   llm.js             Everything that talks to Ollama: chat, prompt, context accounting, helper calls
   reader.js          Reading tools: open_many and read_section
-  agent.js           The loop (runAgent) and the tool dispatcher (perform). Start reading here
+  tools.js           Tool dispatcher: one small handler per tool, perform(action, mem)
+  agent.js           The loop (runAgent): snapshot -> ask -> perform -> log. Start reading here
+  cards.js           Tool-call cards in the chat (routine scroll/click actions merge into one card)
   ui.js              Entry point: DOM, chat, settings, log viewer, events
 ```
 
@@ -34,11 +36,11 @@ Dependencies only point downward; there are no cycles. `state`, `config`, `bus`,
 import nothing from the project (or only `state`).
 
 ```
-ui ──▶ agent ──▶ reader ──▶ llm ──▶ memory
- │       │          │        │
- │       │          └──▶ browser ──▶ page
- │       └──────────────▶ logger ──▶ state, config
- └──▶ markdown, bus (bindUi)
+ui ──▶ agent ──▶ tools ──▶ reader ──▶ llm ──▶ memory
+ │       │         │         │        │
+ │       │         └─────────┴──▶ browser ──▶ page
+ │       └──────────────────────▶ logger ──▶ state, config
+ └──▶ cards, markdown, bus (bindUi)
 ```
 
 `ui.js` is the only module that touches the DOM. The agent reaches the UI exclusively through `bus.js`
@@ -55,7 +57,7 @@ ui ──▶ agent ──▶ reader ──▶ llm ──▶ memory
    (task, today's date, notes, page list, recent actions, current page, context %). Asks Ollama for **one JSON
    action**. Reasoning is adaptive (`agent.shouldThink`): off for routine steps (~1 s), on when there are 3+ notes,
    after a failed action, or from step 8.
-3. **Act** (`agent.perform`): runs the tool, returns `{ok, result|error}`.
+3. **Act** (`tools.js` (add a handler to `HANDLERS`)): runs the tool, returns `{ok, result|error}`.
 4. **Remember**: the result goes into `mem.log`; reading tools also distil facts into `mem.notes`.
 5. Repeat until `finish`, Stop, 3 consecutive failures, or `MAX_STEPS`. The last two cases still produce an answer
    from the notes (`llm.finalReport`).
@@ -64,10 +66,10 @@ ui ──▶ agent ──▶ reader ──▶ llm ──▶ memory
 
 | Tool | Implemented in | Notes |
 |---|---|---|
-| `navigate {url}` | agent.js -> browser.navigate | Waits for the *new* page to load; http(s) only |
+| `navigate {url}` | tools.js -> browser.navigate | Waits for the *new* page to load; http(s) only |
 | `open_many {urls}` | reader.openMany | Up to 5 parallel background tabs. Pages <= `SHORT_PAGE` chars return in full, longer ones as a section outline. Already-opened URLs are skipped |
 | `read_section {page, sections}` / `{reads:[…]}` | reader.readSection | Max 4 sections per call, `SECTION_CAP` chars each; text comes from memory, no tab needed |
-| `read {offset}` | page.pageText | Raw text window of the current page |
+| `read {offset}` | tools.read -> page.readPage (window mode) | Raw text window of the current page |
 | `note {text,url}` | agent.perform | Model-written note |
 | `click` `type` `press` `scroll` `back` | page.applyAction / browser.goBack | Scroll is human-like (varied distance, eased over ~0.5-1.4 s, inner containers supported); a hidden tab cannot animate, so the *Show the agent tab while it scrolls* setting (`cfg.watch`) brings it to the front |
 | `finish {report}` | agent.runAgent | Ends the run |
@@ -110,9 +112,9 @@ raw output, prompt), `tool_call`, `tool_result`, `extract`, `compact`, `parse_er
 
 **Add a tool**
 1. Describe it (one line, exact JSON) in `SYSTEM` in `config.js`.
-2. Implement it as a branch in `agent.perform` (or a function in `reader.js` / `browser.js`).
+2. Implement it as a handler in `tools.js` (add it to `HANDLERS`), or a function in `reader.js` / `browser.js`.
 3. If it runs inside the page, add a self-contained function to `page.js` and call it with `inTab(fn, args)`.
-4. Add an icon in `ICONS` in `ui.js` (optional).
+4. Add its card wording in `describe()` and an icon in `ICONS` in `cards.js` (optional).
 
 **Tune behaviour**: all thresholds are in `config.js`; reasoning policy is `agent.shouldThink`.
 
