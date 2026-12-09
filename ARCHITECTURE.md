@@ -70,7 +70,7 @@ ui ──▶ agent ──▶ tools ──▶ reader ──▶ llm ──▶ memo
 | `open_many {urls}` | reader.openMany | Up to 5 parallel background tabs. Pages <= `SHORT_PAGE` chars return in full, longer ones as a section outline. Already-opened URLs are skipped |
 | `read_section {page, sections}` / `{reads:[…]}` | reader.readSection | Max 4 sections per call, `SECTION_CAP` chars each; text comes from memory, no tab needed |
 | `read {offset}` | tools.read -> page.readPage (window mode) | Raw text window of the current page |
-| `note {text,url}` | agent.perform | Model-written note |
+| `note {text,url}` | tools.note | Model-written note |
 | `click` `type` `press` `scroll` `back` | page.applyAction / browser.goBack | Scroll is human-like (varied distance, eased over ~0.5-1.4 s, inner containers supported); a hidden tab cannot animate, so the *Show the agent tab while it scrolls* setting (`cfg.watch`) brings it to the front |
 | `finish {report}` | agent.runAgent | Ends the run |
 
