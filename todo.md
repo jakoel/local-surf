@@ -2,6 +2,14 @@
 
 Ideas and follow-ups, roughly in priority order. Add a line when something comes up; remove it when it ships.
 
+## Benchmark
+
+- [x] Selection check compared: baseline 28/33, new code 29/33 (check off), 27/33 (check on, never fired). Off by default. Try a different verifier model (the machine has qwen3.8-27b) before dropping it.
+- [ ] q3-compare (two GitHub repos): loops 30 steps when a page outline hides the fact. Added task-word stars on outlines and a 12-step no-progress stop: re-measure.
+- [x] q4-hn-top3 is ambiguous ("top" = page order or most points): benchmark accepts both. Do not teach the agent a reading.
+- [ ] Run the holdout set (`node tools/bench.js --set holdout`) once the tool-level changes settle, to measure generalisation; never tune against it.
+- [ ] Grow the benchmark: more questions, harder multi-source research, exact-value checks for more sites.
+
 ## Page understanding
 
 - [ ] **Visual salience.** The agent reads document order only; people read what is big, bold and central.

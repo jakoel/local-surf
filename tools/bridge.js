@@ -202,7 +202,7 @@ http.createServer(async (req, res) => {
       if (p === "/api/task" && req.method === "POST") {
         if (!body.task || typeof body.task !== "string") return send(res, 400, { error: 'body needs {"task":"..."}' });
         if (!connected()) return send(res, 503, { error: "extension not connected (open the sidebar, enable Remote control in settings)" });
-        const c = enqueue("task", { task: body.task, newChat: body.newChat !== false, keepLogs: !!body.keepLogs, model: body.model, reasoning: body.reasoning, interrupt: !!body.interrupt, guides: body.guides });
+        const c = enqueue("task", { task: body.task, newChat: body.newChat !== false, keepLogs: !!body.keepLogs, model: body.model, reasoning: body.reasoning, interrupt: !!body.interrupt, guides: body.guides, verify: body.verify });
         if (body.wait === false) return send(res, 202, { id: c.id, status: "queued" });
         const secs = Math.min(Math.max(Number(body.timeout_s) || 600, 5), 3600);
         await waitFor(c, secs * 1000);

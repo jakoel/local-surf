@@ -24,11 +24,24 @@ export function logText(log, lastCap) {
   return log.map((e, i) => e.act + " -> " + (i === log.length - 1 ? e.res.slice(0, lastCap) : e.res.slice(0, 150))).join("\n") || "none";
 }
 
-// Outline of a long page: the model reads this, then asks for sections with read_section.
-export function outlineText(p) {
+// Words that tell which section of a page matters: the task's own words, minus filler.
+const FILLER = new Set(["which", "what", "with", "from", "that", "this", "have", "give", "both", "their", "there", "about", "list", "find", "show", "tell", "into", "more", "most", "than", "then", "when", "where", "does", "each", "also", "such", "some", "please", "using", "page", "site"]);
+const keywords = (task) => [...new Set(String(task || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !FILLER.has(w)).map((w) => w.replace(/s$/, "")))];
+
+// Outline of a long page: the model reads this, then asks for sections with read_section. The (up to two) sections whose
+// text best matches the task's words are starred, so a fact kept in a sidebar or footer section is not overlooked.
+export function outlineText(p, task = "") {
+  const words = keywords(task);
+  // a word that appears in nearly every section ("ollama" on the ollama page) says nothing; a rare one ("stars") says a lot
+  const texts = p.sections.map((s) => (s.heading + " " + s.text).toLowerCase());
+  const weight = {};
+  for (const w of words) { const df = texts.filter((t) => t.includes(w)).length; weight[w] = df ? 1 / df : 0; }
+  const scores = texts.map((t) => words.reduce((n, w) => n + (t.includes(w) ? weight[w] : 0), 0));
+  const top = scores.map((v, i) => [v, i]).filter(([v]) => v > 0).sort((x, y) => y[0] - x[0]).slice(0, 2).map(([, i]) => i);
+  const starred = (i) => top.includes(i);
   return "[" + p.id + "] " + p.title + " <" + p.url + "> (" + p.total + " chars, " + p.sections.length + " sections; use read_section)\n" +
-    p.sections.map((s) => "  " + s.id + " " + (s.level ? "h" + s.level : "text") + " " + s.heading.slice(0, 70) + " · " + s.text.length +
-      " chars · " + s.text.slice(0, 70).replace(/\s+/g, " ")).join("\n");
+    p.sections.map((s, i) => "  " + s.id + " " + (s.level ? "h" + s.level : "text") + " " + s.heading.slice(0, 70) + " · " + s.text.length +
+      " chars" + (starred(i) ? " ★ matches the task" : "") + " · " + s.text.slice(0, 70).replace(/\s+/g, " ")).join("\n");
 }
 
 // One line per opened page in every prompt; a check mark = section already read.

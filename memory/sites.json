@@ -44,7 +44,7 @@
     "For best rated keep the default order and prefer items with 1,000+ ratings and 4.5+ stars",
     "No <main> element: cards read title, rating, then price (a price belongs to the title BEFORE it). Product pages are /dp/<ASIN>; drop everything after the ASIN",
     "Prices and delivery depend on the Deliver-to country",
-    "Narrow results with the filter tool by name, e.g. {\"tool\":\"filter\",\"ref\":\"Free Shipping\",\"on\":true}, then read"
+    "The filters (shipping, brand, rating, ...) are in the left panel: use the filters tool, then read"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -81,7 +81,7 @@
   "github.com": {
    "name": "GitHub",
    "tips": [
-    "Repo: https://github.com/<owner>/<repo> (stars and forks in the header). Latest release: https://github.com/<owner>/<repo>/releases/latest",
+    "Repo page https://github.com/<owner>/<repo>: stars and forks are shown in the page header, the latest release at /releases/latest",
     "Search repos by stars: https://github.com/search?q=<query>&type=repositories&s=stars&o=desc"
    ],
    "verified": "2026-12-09",
@@ -108,7 +108,7 @@
   "ycombinator.com": {
    "name": "Hacker News",
    "tips": [
-    "Front page https://news.ycombinator.com lists ranked stories with points and comment counts; newest: /newest; discussion: https://news.ycombinator.com/item?id=<id>",
+    "Front page https://news.ycombinator.com lists stories in a ranked order with points and comment counts; newest: /newest; discussion: https://news.ycombinator.com/item?id=<id>",
     "Search: https://hn.algolia.com/?q=<query>"
    ],
    "verified": "2026-12-09",
@@ -164,8 +164,8 @@
    "name": "eBay",
    "tips": [
     "Search: https://www.ebay.com/sch/i.html?_nkw=<query>. Cheapest first: &_sop=15; ending soonest: &_sop=1. Item pages are /itm/<id>",
-    "Cheapest-first (&_sop=15) floats accessories (keycaps, stands). First narrow to the real product with the category menu: filters, then select it (e.g. {\"tool\":\"select\",\"ref\":\"f71\",\"value\":\"Keyboards & Keypads\"}), then sort",
-    "Prices show in your local currency (not always USD)"
+    "Prices show in your local currency (not always USD)",
+    "Sorting by lowest price floats parts and accessories: narrow the category first with the category menu (filters tool)"
    ],
    "verified": "2026-12-09",
    "test": {
@@ -190,8 +190,8 @@
    "name": "Booking.com",
    "verified": "2026-12-09",
    "tips": [
-    "Prices appear only when dates are set: navigate https://www.booking.com/searchresults.html?ss=<city>&checkin=<YYYY-MM-DD>&checkout=<YYYY-MM-DD>&group_adults=2&no_rooms=1 (without dates every price is missing)",
-    "Narrow results with the filter tool by name, e.g. {\"tool\":\"filter\",\"ref\":\"Very good: 8+\",\"on\":true}; then read. The date calendar is not a filter list",
+    "Prices appear only when dates are set: https://www.booking.com/searchresults.html?ss=<city>&checkin=<YYYY-MM-DD>&checkout=<YYYY-MM-DD>&group_adults=2&no_rooms=1 (without dates every price is missing)",
+    "Filters (review score, price, facilities) are in the side panel (filters tool); the date calendar is not a filter list",
     "Hotel pages are /hotel/<cc>/<slug>.html"
    ],
    "test": {

@@ -251,7 +251,8 @@ setupRemote({
       if (p.newChat) await newChat({ keepLogs: p.keepLogs });
       if (p.model || p.reasoning) await applySettings({ model: p.model, reasoning: p.reasoning });
       state.guides = p.guides !== false;
-      try { return await startTask(String(p.task), { remote: true }); } finally { state.guides = true; }
+      state.verify = p.verify === true;
+      try { return await startTask(String(p.task), { remote: true }); } finally { state.guides = true; state.verify = false; }
     },
     async stop() { const was = state.running; stopRun(); return { ok: true, wasRunning: was }; },
     async new_chat(p) { await newChat({ keepLogs: !!p.keepLogs }); return { ok: true }; },

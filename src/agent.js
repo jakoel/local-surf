@@ -8,6 +8,7 @@ import { MAX_STEPS } from "./config.js";
 import { logEvent, clip } from "./logger.js";
 import { ui } from "./bus.js";
 import { newMem, linkifyReport } from "./memory.js";
+import { checkSelection } from "./verify.js";
 import { askModel, finalReport, reflectOnSite } from "./llm.js";
 import { siteKey, learnMain, isSearchEngine } from "./sites.js";
 import { perform } from "./tools.js";
@@ -53,6 +54,12 @@ export async function runAgent(task) {
     const fresh = mem.notes.length > notesSeen; // new notes since the previous step
     notesSeen = mem.notes.length;
     mem.idle = fresh ? 0 : mem.idle + 1;
+    if (mem.idle >= 12) { // twelve steps without a single new fact: stop burning time, answer from what we have
+      logEvent("aborted", { reason: "no new information in 12 steps" });
+      ui.addMsg("step err", "✕ no progress for 12 steps, writing the answer from what was gathered");
+      await finishForced(mem, "no progress");
+      return;
+    }
     const think = shouldThink(lastFailed, looping);
     ui.status("step " + n + " · " + (think ? "reasoning · " : "") + (page.title || page.url || "").slice(0, 40));
     ui.thinking(true);
@@ -97,6 +104,7 @@ export async function runAgent(task) {
         ui.status("report was cut off, rewriting…");
         report = await finalReport(mem);
       }
+      report = await checkSelection(task, mem, report);
       report = linkifyReport(report, mem.notes, mem.pageLinks);
       logEvent("finish", { steps: n, notes: mem.notes.length, report: clip(report, 2000) });
       ui.addMsg("bot", report, true);

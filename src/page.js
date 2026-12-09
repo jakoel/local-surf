@@ -387,7 +387,8 @@ export async function applyAction(a) {
 
 // Splits the readable content into sections by headings; nav/footer/aside are skipped. Used by open_many.
 export function buildSections() {
-  const SKIP = "script,style,noscript,svg,template,iframe,nav,footer,aside,header,[role=navigation],[role=banner],[role=contentinfo],[role=complementary],[aria-hidden=true]";
+  const SKIP = "script,style,noscript,svg,template,iframe,nav,footer,header,[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true]";
+  const ASIDE = "aside,[role=complementary]"; // kept, as one trailing "(sidebar)" section: GitHub keeps the star count there
   // Web components (keep in sync with readPage): innerText cannot see inside shadow roots, and custom elements keep data
   // such as a post's score in attributes. textOfNode returns the flat-tree text, including those attributes.
   const WIDGET_ATTRS = ["post-title", "author", "subreddit-prefixed-name", "score", "comment-count", "created-timestamp", "permalink"];
@@ -426,7 +427,7 @@ export function buildSections() {
   };
   const textOfNode = (el) => (containsWidget(el) ? deepText(el) : el.innerText);
   const collect = (root) => {
-    const out = [];
+    const out = [], side = [];
     let cur = { level: 0, heading: "(intro)", parts: [] };
     const flush = () => {
       const text = cur.parts.join("\n").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
@@ -435,6 +436,7 @@ export function buildSections() {
     const walk = (el) => {
       for (const ch of el.children) {
         if (ch.matches(SKIP)) continue;
+        if (ch.matches(ASIDE)) { const t = textOfNode(ch); if (t && t.trim()) side.push(t.replace(/[ 	]+/g, " ").trim()); continue; }
         if (/^H[1-4]$/.test(ch.tagName)) {
           const h = ch.innerText.replace(/\s+/g, " ").trim();
           if (!h) continue;
@@ -450,6 +452,7 @@ export function buildSections() {
     };
     walk(root);
     flush();
+    if (side.length) out.push({ level: 0, heading: "(sidebar)", text: side.join("\n").slice(0, 3000) });
     return out;
   };
   const size = (secs) => secs.reduce((n, s) => n + s.text.length, 0);

@@ -37,10 +37,10 @@ export async function openMany(urls, mem) {
       out.push("[" + page.id + "] " + page.title + " <" + page.url + "> (short page, " + page.total + " chars):\n" + (text || "(no readable text)"));
       if (!state.stop) await rememberFacts(mem, page, "full page", text);
     } else {
-      out.push(outlineText(page));
+      out.push(outlineText(page, mem.task));
     }
   }
-  if (dup.length) out.push("SKIPPED (already opened): " + dup.map((p) => p.id + " " + (p.title || p.url)).join("; "));
+  if (dup.length) out.push("SKIPPED (already opened; only main content was read. To see the page as it appears, headers and counters included, use navigate): " + dup.map((p) => p.id + " " + (p.title || p.url)).join("; "));
   if (deferred.length) out.push("NOT OPENED (max " + MAX_PARALLEL + " per call, ask again for these): " + deferred.join(" "));
   if (!batch.length) out.push("Nothing new to open. Use read_section on unread sections, or write the final report now.");
   return { ok: true, result: out.join("\n") };

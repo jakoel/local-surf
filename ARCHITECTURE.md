@@ -13,6 +13,9 @@ manifest.json        MV3 manifest: sidebar_action, permissions (tabs, scripting,
 sidebar.html         Markup + all CSS (dark theme tokens at the top). Loads src/ui.js
 fonts/               Local copies of Manrope and Space Grotesk (OFL licensed)
 tools/bridge.js      Local bridge: log stream to logs/agent.jsonl + HTTP API for remote control (see below)
+tools/bench.js       Research benchmark: multi-source questions checked against ground truth from official APIs, several runs each
+tools/audit.js       Guide vs control audit with automatic flags
+tools/verify-guides.js  Re-tests the built-in guides
 tools/mcp.js         MCP server (stdio) wrapping the bridge API, for Claude Code and other MCP clients
 src/
   background.js      Toolbar button: toggles the sidebar open/closed (sidebarAction.toggle)
@@ -27,6 +30,7 @@ src/
   browser.js         Everything that touches tabs: agent tab, navigate, snapshot, parallel page reading
   llm.js             Everything that talks to Ollama: chat, prompt, context accounting, helper calls
   reader.js          Reading tools: open_many and read_section
+  verify.js          Selection check: for top-N / best / cheapest tasks, asks once whether the draft lists the right items and rewrites it if not
   tools.js           Tool dispatcher: one small handler per tool, perform(action, mem)
   agent.js           The loop (runAgent): snapshot -> ask -> perform -> log. Start reading here
   cards.js           Tool-call cards in the chat (routine scroll/click actions merge into one card)
