@@ -2,9 +2,14 @@
 // Page-side code lives in page.js; this file is the extension-side counterpart.
 
 import { api, state } from "./state.js";
-import { readPage, buildSections } from "./page.js";
+import { readPage, buildSections, textSize } from "./page.js";
+import { profileFor } from "./sites.js";
 
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Sleeps, but wakes up at once when the user presses Stop.
+export const sleep = (ms) => new Promise((r) => {
+  const t = setTimeout(r, ms);
+  if (state.ctl) state.ctl.signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true });
+});
 export const urlKey = (href) => { const u = new URL(href); return u.origin + u.pathname.replace(/\/$/, ""); };
 
 // ---------- the agent's own background tab ----------
@@ -28,9 +33,14 @@ export async function inTab(func, args = []) {
   return r.result;
 }
 
+// The main-content selector remembered for the site the agent tab is on ("" if none).
+export async function pageHint() {
+  try { return (profileFor((await api.tabs.get(await ensureTab())).url) || {}).main || ""; } catch { return ""; }
+}
+
 export async function snapshot() {
   try {
-    return await inTab(readPage);
+    return await inTab(readPage, [{ main: await pageHint() }]);
   } catch {
     const t = await api.tabs.get(await ensureTab());
     return { url: t.url, title: t.title, text: "", elements: [], note: "page not readable (blank or restricted)" };
@@ -43,7 +53,7 @@ export async function snapshot() {
 async function waitForLoad(tabId, prevUrl) {
   const end = Date.now() + 15000, soft = Date.now() + 3000;
   let sawLoading = false;
-  while (Date.now() < end) {
+  while (Date.now() < end && !state.stop) {
     const t = await api.tabs.get(tabId);
     if (t.status === "loading") sawLoading = true;
     const moved = sawLoading || (t.url && t.url !== prevUrl);
@@ -53,11 +63,24 @@ async function waitForLoad(tabId, prevUrl) {
   await sleep(600); // let client-side rendering settle
 }
 
+// Wait (at most ~3 s) until the page text stops growing.
+async function settle() {
+  let last = -1;
+  for (let i = 0; i < 7; i++) {
+    let size = 0;
+    try { size = await inTab(textSize); } catch { return; }
+    if (size === last && size > 0) return;
+    last = size;
+    await sleep(450);
+  }
+}
+
 export async function navigate(url) {
   const id = await ensureTab();
   const prev = (await api.tabs.get(id)).url;
   await api.tabs.update(id, { url });
   await waitForLoad(id, prev);
+  await settle(); // single-page apps (x.com, reddit) fill in their content after the load event
   const t = await api.tabs.get(id);
   return { title: t.title || "", url: t.url };
 }
@@ -76,7 +99,7 @@ export async function currentUrl() {
 // ---------- parallel reading (used by reader.js) ----------
 async function waitComplete(tabId) {
   const end = Date.now() + 15000;
-  while (Date.now() < end) {
+  while (Date.now() < end && !state.stop) {
     const t = await api.tabs.get(tabId);
     if (t.status === "complete" && t.url !== "about:blank") break;
     await sleep(300);
@@ -113,6 +136,13 @@ export async function readInNewTab(url) {
   try {
     tab = await api.tabs.create({ url, active: false });
     await waitComplete(tab.id);
+    // single-page apps fill in their content after load: wait (max ~3 s) until the text stops growing
+    for (let i = 0, last = -1; i < 7; i++) {
+      const [sz] = await api.scripting.executeScript({ target: { tabId: tab.id }, func: textSize });
+      if (sz.result === last && last > 0) break;
+      last = sz.result;
+      await sleep(450);
+    }
     const t = await api.tabs.get(tab.id);
     const [r] = await api.scripting.executeScript({ target: { tabId: tab.id }, func: buildSections });
     const sections = finishSections(r.result.sections);

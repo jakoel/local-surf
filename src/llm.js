@@ -6,11 +6,15 @@ import { NUM_CTX, SYSTEM } from "./config.js";
 import { logEvent, clip } from "./logger.js";
 import { ui } from "./bus.js";
 import { pageLine, logText, notesText, pageBlock } from "./memory.js";
+import { guideText, siteKey, notesFor, addNote } from "./sites.js";
 
 // ---------- raw chat call ----------
 // json: ask for format=json. extra: Ollama `options`. top: top-level fields such as { think }.
 export async function chat(messages, json, extra = {}, top = {}) {
-  const res = await fetch(baseUrl() + "/api/chat", {
+  let res;
+  try {
+    res = await fetch(baseUrl() + "/api/chat", {
+    signal: state.ctl ? state.ctl.signal : undefined,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -22,7 +26,11 @@ export async function chat(messages, json, extra = {}, top = {}) {
       options: { num_ctx: NUM_CTX, temperature: 0.3, ...extra },
       messages
     })
-  });
+    });
+  } catch (e) {
+    if (e.name === "AbortError") throw Object.assign(new Error("stopped"), { stopped: true });
+    throw e;
+  }
   if (!res.ok) throw new Error("Ollama HTTP " + res.status + (res.status === 403 ? " (start Ollama with OLLAMA_ORIGINS=moz-extension://*)" : ""));
   return res.json();
 }
@@ -62,8 +70,11 @@ function buildMessages(task, mem, page, lastCap, pct) {
     (mem.summary ? "\nProgress summary: " + mem.summary : "") +
     "\nNotes:\n" + (notesText(mem.notes) || "none") +
     "\nPages (never reopen; use read_section for unread sections):\n" + (mem.pages.map(pageLine).join("\n") || "none") +
+    (guideText(page.url) ? "\n" + guideText(page.url) : "") +
     "\nRecent actions:\n" + logText(mem.log.slice(-6), lastCap) +
     "\nPage: " + pageBlock(page) +
+    (mem.idle >= 4 && mem.notes.length ? "\nNo new information in the last " + mem.idle + " steps: if the Notes already answer the task, finish now." : "") +
+    (mem.idle >= 6 && !mem.notes.length ? "\nNothing gathered in the last " + mem.idle + " steps: call read to take in the page text, or finish and say what is blocking you." : "") +
     "\nContext used: " + pct + "%" + (pct >= 75 ? " - nearly full, write the final report from your notes now" : "");
   return [{ role: "system", content: SYSTEM }, ...state.history, { role: "user", content: body }];
 }
@@ -126,7 +137,7 @@ export async function askModel(task, mem, page, think) {
 // ---------- helper model calls (no thinking, small outputs) ----------
 // Keep only the task-relevant facts of a text, so the raw text never has to stay in the prompt.
 export async function rememberFacts(mem, page, label, text, words = 60, links = []) {
-  if (!text.trim()) return "";
+  if (text.trim().length < 120) return ""; // too little text to be worth a model call
   let facts = "";
   const known = mem.notes.slice(-2).map((n) => n.text.slice(0, 250)).join(" | ");
   try {
@@ -135,11 +146,20 @@ export async function rememberFacts(mem, page, label, text, words = 60, links = 
       content: "Task: " + mem.task + "\nSource: " + page.title + " (" + label + ")\nText:\n" + text.slice(0, 6000) +
         (links.length ? "\nLinks on the page (title -> url): " + links.map((l) => l.t + " -> " + l.h).join("; ") : "") +
         (known ? "\nAlready noted (do not repeat): " + known : "") +
-        "\n\nList only the facts in this text that help with the task, in at most " + words + " words, plain text. For products, posts or other list items give one short line each with the key numbers, A price, rating or stat belongs to the item title that comes BEFORE it in the text, never the one after; the text may start in the middle of an item, so ignore a leading fragment without a title. Add the item's url from the links when one matches. If nothing new helps, write: nothing relevant."
+        "\n\nList only the facts that help with the task, one short line each, in at most " + words + " words, plain text. " +
+        "For posts, products or other list items write one line per item: [time or date if shown] author or title: key content and numbers. Keep timestamps, they show which items are newest. " +
+        "A price, rating or stat belongs to the item title BEFORE it in the text, never the one after; the text may start in the middle of an item, so ignore a leading fragment without a title. " +
+        "Add the item's url from the links when one matches. If nothing new helps, write: nothing relevant."
     }], false, { num_predict: Math.round(words * 4), temperature: 0.1 }, { think: false });
     facts = (data.message?.content || "").trim();
-  } catch {}
+  } catch (e) { if (e.stopped) throw e; }
   if (!facts) facts = text.slice(0, 300).replace(/\s+/g, " ");
+  // keep only lines not already in the notes (reads overlap, and feeds repeat items)
+  const norm = (l) => l.toLowerCase().replace(/https?:[^ ]+/g, "").replace(/[^\p{L}\p{N}$%]+/gu, " ").trim().slice(0, 80);
+  const fresh = /^nothing (relevant|new)/i.test(facts) ? [] : facts.split("\n").map((l) => l.replace(/^[-*• ]+/, "").replace(/^[0-9]+[.)] /, "").trim()).filter((l) => l && !mem.seen.has(norm(l)));
+  if (!fresh.length) { logEvent("extract", { page: page.id, label, facts: "(nothing new)" }); return ""; }
+  fresh.forEach((l) => mem.seen.add(norm(l)));
+  facts = fresh.join("\n");
   mem.notes.push({ text: page.id + " " + label + ": " + facts.slice(0, words * 8), url: page.url });
   logEvent("extract", { page: page.id, label, facts: clip(facts, 500) });
   ui.addMsg("step", "📝 " + page.id + " " + label + " → " + facts.slice(0, 160));
@@ -158,6 +178,30 @@ export async function finalReport(mem) {
     }], false, { temperature: 0.2 }, { think: false });
     const text = (data.message?.content || "").trim();
     if (text) return text;
-  } catch {}
+  } catch (e) { if (e.stopped) throw e; }
   return "Notes so far:\n" + mem.notes.map((x) => "- " + x.text + " ([source](" + x.url + "))").join("\n");
+}
+
+// After a successful visit: ask for 0-2 reusable tips about the site and store them (sites.js).
+export async function reflectOnSite(mem, url) {
+  const key = siteKey(url);
+  if (!key || mem.log.length < 2) return;
+  const acts = mem.log.slice(-10).map((e) => e.act.slice(0, 100) + " -> " + e.res.slice(0, 120)).join("\n");
+  const known = notesFor(url).join(" | ");
+  let text = "";
+  try {
+    const data = await chat([{
+      role: "user",
+      content: "You just finished browsing " + key + " for a task.\nActions and results:\n" + acts + (known ? "\nTips you already have: " + known : "") +
+        "\n\nWrite 0 to 2 NEW short tips (under 150 characters each, one per line) for a future visit to this site. " +
+        "A tip must come from something concrete in the actions above: a difficulty you hit (a read that needed a scroll first, a click that did nothing, content that starts at some offset, an action that failed) and the trick that worked. " +
+        "Never write generic advice, guesses, or anything about this task's topic, and no personal data. If there is no concrete lesson, write: none"
+    }], false, { num_predict: 120, temperature: 0.1 }, { think: false });
+    text = (data.message?.content || "").trim();
+  } catch { return; }
+  for (const line of text.split("\n")) {
+    const tip = line.replace(/^[-*0-9.) ]+/, "").trim();
+    if (!tip || /^none\b/i.test(tip)) continue;
+    ui.tip(key, tip.slice(0, 150), () => addNote(url, tip));
+  }
 }

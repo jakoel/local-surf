@@ -4,6 +4,7 @@ export const api = globalThis.browser ?? globalThis.chrome;
 
 // Runtime state of the current session.
 export const state = {
+  ctl: null,            // AbortController of the running task: Stop aborts the in-flight model request through it
   stop: false,          // set by the Stop button; loops check it between steps
   history: [],          // earlier {role, content} turns of the chat (reports are clipped)
   agentTabId: null,     // the background tab the agent drives

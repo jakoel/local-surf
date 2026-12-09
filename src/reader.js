@@ -28,7 +28,10 @@ export async function openMany(urls, mem) {
     if (r.error) { out.push(r.url + " FAILED: " + r.error); continue; }
     const page = { id: "p" + (mem.pages.length + 1), key: urlKey(r.url), url: r.url, title: r.title || "", total: r.total, sections: r.sections, full: r.total <= SHORT_PAGE };
     mem.pages.push(page);
-    if (page.full) {
+    if (page.total < 200) { // loaded but empty: a JS-only app or a login wall. Say so instead of letting the model retry it
+      page.sections.forEach((s) => { s.read = true; });
+      out.push("[" + page.id + "] " + page.title + " <" + page.url + "> NO READABLE CONTENT (" + page.total + " chars): the page loaded empty, it probably needs JavaScript or a login. Do not retry it; use another source.");
+    } else if (page.full) {
       const text = page.sections.map((s) => (s.heading && s.heading !== "(intro)" ? s.heading + ": " : "") + s.text).join("\n");
       page.sections.forEach((s) => { s.read = true; });
       out.push("[" + page.id + "] " + page.title + " <" + page.url + "> (short page, " + page.total + " chars):\n" + (text || "(no readable text)"));
@@ -62,6 +65,7 @@ export async function readSection(a, mem) {
       const s = page.sections.find((x) => x.id === id);
       if (!s) { problems.push(page.id + " " + id + ": no such section (valid: " + page.sections.map((x) => x.id).join(",") + ")"); continue; }
       budget--; readCount++;
+      if (s.read && !off) { parts.push("[" + page.id + " " + id + " " + s.heading + "] already read; its facts are in Notes"); continue; }
       const chunk = s.text.slice(off, off + SECTION_CAP);
       s.read = true;
       const more = off + SECTION_CAP < s.text.length ? " (more: use offset " + (off + SECTION_CAP) + " of " + s.text.length + ")" : "";

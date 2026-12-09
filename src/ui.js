@@ -7,6 +7,7 @@ import { md } from "./markdown.js";
 import { logs, logEvent, loadLogs, clearLogs, onLog } from "./logger.js";
 import { runAgent } from "./agent.js";
 import { createCards } from "./cards.js";
+import { loadSites, clearSites, siteCount } from "./sites.js";
 import { NUM_CTX } from "./config.js";
 import { closeAgentTab } from "./browser.js";
 
@@ -51,8 +52,24 @@ function showCtx(pct) {
   ctxEl.style.color = pct >= 80 ? "var(--danger)" : "";
 }
 
+// A tip proposed by the agent: nothing is stored until you press Save.
+function tip(site, text, save) {
+  emptyEl.remove();
+  const d = document.createElement("div");
+  d.className = "msg tipbox";
+  const label = document.createElement("span");
+  label.textContent = "🧭 Tip for " + site + ": " + text;
+  const keep = Object.assign(document.createElement("button"), { type: "button", textContent: "Save" });
+  const drop = Object.assign(document.createElement("button"), { type: "button", textContent: "Dismiss" });
+  keep.addEventListener("click", () => { save(); showSites(); d.remove(); });
+  drop.addEventListener("click", () => d.remove());
+  d.append(label, keep, drop);
+  chatEl.appendChild(d);
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+
 // Hand the agent modules their only way to reach the DOM.
-bindUi({ addMsg, step, thinking, status: (t) => { statusEl.textContent = t; }, ctx: showCtx });
+bindUi({ addMsg, step, tip, thinking, status: (t) => { statusEl.textContent = t; }, ctx: showCtx });
 
 // ---------- settings ----------
 function syncCfg() {
@@ -142,6 +159,7 @@ $("#task").addEventListener("submit", async (event) => {
   const task = goalEl.value.trim();
   if (!task) return;
   state.stop = false;
+  state.ctl = new AbortController();
   setBusy(true);
   addMsg("user", task);
   goalEl.value = "";
@@ -150,6 +168,7 @@ $("#task").addEventListener("submit", async (event) => {
     await saveSettings();
     if (!cfg.model) throw new Error("No Ollama model selected (open ⚙ and check the Ollama URL)");
     await runAgent(task);
+    showSites();
   } catch (e) {
     logEvent("error", { message: e.message || String(e) });
     addMsg("step err", e.message || String(e));
@@ -171,9 +190,13 @@ document.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", ()
 }));
 
 $("#gear").addEventListener("click", () => $("#settings").classList.toggle("open"));
-$("#stop").addEventListener("click", () => { state.stop = true; });
-$("#clear").addEventListener("click", async () => {
+function stopRun() {
   state.stop = true;
+  if (state.ctl) state.ctl.abort(); // cuts the in-flight model request and wakes any wait
+}
+$("#stop").addEventListener("click", () => { stopRun(); statusEl.textContent = "stopping…"; });
+$("#clear").addEventListener("click", async () => {
+  stopRun();
   state.history = [];
   ctxEl.textContent = "";
   chatEl.replaceChildren(emptyEl);
@@ -187,7 +210,13 @@ modelEl.addEventListener("change", () => { syncCfg(); warmUp(); });
 for (const el of [modelEl, reasonEl, watchEl, sinkOnEl, sinkUrlEl]) el.addEventListener("change", saveSettings);
 
 // ---------- startup ----------
-api.storage.local.get({ ...cfg, logs: [] }).then((saved) => {
+const sitesInfoEl = $("#sitesinfo");
+const showSites = () => { sitesInfoEl.textContent = "Site guides: " + siteCount() + " saved"; };
+$("#sitesclear").addEventListener("click", async () => { await clearSites(); showSites(); });
+
+api.storage.local.get({ ...cfg, logs: [] }).then(async (saved) => {
+  await loadSites();
+  showSites();
   loadLogs(saved.logs);
   baseEl.value = saved.base;
   reasonEl.value = saved.reason;

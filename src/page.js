@@ -6,8 +6,18 @@
 // pages the full list of organic results.
 export function readPage(opts = {}) {
   const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
-  // Prefer the page's main content over site chrome (nav bars, footers, sidebars). Shared by every mode below.
-  const mainEl = (() => { const m = document.querySelector("main,[role=main],#dp,#search,#main-content,#content"); return m && (m.innerText || "").trim().length > 300 ? m : document.body; })();
+  // Prefer the page's main content over site chrome (nav bars, footers, sidebars). opts.main is a selector learned
+  // on an earlier visit; mainSel reports which selector matched, so the extension can remember it.
+  let mainSel = "";
+  const mainEl = (() => {
+    for (const sel of [opts.main, "main", "[role=main]", "#dp", "#search", "#main-content", "#content"]) {
+      if (!sel) continue;
+      let m = null;
+      try { m = document.querySelector(sel); } catch {}
+      if (m && (m.innerText || "").trim().length > 300) { mainSel = sel; return m; }
+    }
+    return document.body;
+  })();
   if (opts.window) return textWindow(clean, mainEl, opts.window[0], opts.window[1]);
   const ENGINE = /(^|\.)(google|bing|duckduckgo|yahoo|brave|startpage|ecosia|qwant)\.[a-z.]+$/;
   const host = location.hostname.replace(/^www\./, "");
@@ -90,9 +100,9 @@ export function readPage(opts = {}) {
     el.setAttribute("data-agent-ref", ref);
     elements.push(item);
   }
-  if (results) return { url: location.href, title: document.title, results, ...(next ? { next } : {}), elements };
+  if (results) return { url: location.href, title: document.title, mainSel, results, ...(next ? { next } : {}), elements };
   const text = clean(mainEl.innerText);
-  return { url: location.href, title: document.title, textLength: text.length, text: text.slice(0, 1200), elements };
+  return { url: location.href, title: document.title, mainSel, textLength: text.length, text: text.slice(0, 1200), elements };
 
   // Text window for the "read" tool, plus the links whose titles appear in that window (so notes can cite them).
   function textWindow(clean, root, offset, limit) {
@@ -242,4 +252,9 @@ export function buildSections() {
   let sections = main ? collect(main) : [];
   if (!main || size(sections) < 300) sections = collect(document.body);
   return { total: size(sections), sections };
+}
+
+// Size of the page text (the extension polls it to know when a lazy-loading page has settled).
+export function textSize() {
+  return document.body ? document.body.innerText.length : 0;
 }

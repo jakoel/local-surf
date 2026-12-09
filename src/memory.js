@@ -7,10 +7,17 @@
 //   log:   [{act, res}]        // recent actions and their results
 // }
 
-export const newMem = (task) => ({ task, summary: "", notes: [], pages: [], log: [] });
+// seen: normalized note lines (to drop repeats); readEnd: where the last `read` of each url ended; idle: steps since the last new note
+export const newMem = (task) => ({ task, summary: "", notes: [], pages: [], log: [], seen: new Set(), readEnd: {}, idle: 0 });
 
-export const notesText = (notes) =>
-  notes.map((n, i) => (i + 1) + ". " + n.text + " (" + n.url + ")").join("\n");
+// Every line of every note gets one running number, so "5 posts" can be checked by counting. The source url ends each note.
+export function notesText(notes) {
+  let n = 0;
+  return notes.map((note) => {
+    const lines = note.text.split("\n").filter(Boolean);
+    return lines.map((l, i) => (++n) + ". " + l + (i === lines.length - 1 ? " (" + note.url + ")" : "")).join("\n");
+  }).join("\n");
+}
 
 // Only the newest result is shown in full; older ones are cut so they stop costing context.
 export function logText(log, lastCap) {

@@ -14,10 +14,12 @@ sidebar.html         Markup + all CSS (dark theme tokens at the top). Loads src/
 fonts/               Local copies of Manrope and Space Grotesk (OFL licensed)
 tools/log-sink.js    Optional dev tool: local HTTP listener that appends log events to logs/agent.jsonl
 src/
+  background.js      Toolbar button: toggles the sidebar open/closed (sidebarAction.toggle)
   config.js          Constants (limits, thresholds) and the SYSTEM prompt (the tool descriptions the model sees)
   state.js           `api`, shared mutable `state`, user `cfg`, `baseUrl()`
   bus.js             `ui` bridge: lets agent code show messages without touching the DOM
   logger.js          Event log: memory + storage.local + optional live stream; `logEvent`, `clip`
+  sites.js           Per-site memory in storage.local: main-content selector + short tips, injected on matching sites
   memory.js          Shape of one task's memory (`mem`) and the prompt formatting helpers
   markdown.js        Small, escaped Markdown renderer for reports
   page.js            Functions injected INTO web pages (must be self-contained)
@@ -69,7 +71,7 @@ ui ──▶ agent ──▶ tools ──▶ reader ──▶ llm ──▶ memo
 | `navigate {url}` | tools.js -> browser.navigate | Waits for the *new* page to load; http(s) only |
 | `open_many {urls}` | reader.openMany | Up to 5 parallel background tabs. Pages <= `SHORT_PAGE` chars return in full, longer ones as a section outline. Already-opened URLs are skipped |
 | `read_section {page, sections}` / `{reads:[…]}` | reader.readSection | Max 4 sections per call, `SECTION_CAP` chars each; text comes from memory, no tab needed |
-| `read {offset}` | tools.read -> page.readPage (window mode) | Raw text window of the current page |
+| `read` | tools.read -> page.readPage (window mode) | Returns the next UNREAD part of the page text (position tracked in `mem.readEnd`; the model picks no offsets). Says so when nothing new has loaded; an explicit earlier `offset` re-reads |
 | `note {text,url}` | tools.note | Model-written note |
 | `click` `type` `press` `scroll` `back` | page.applyAction / browser.goBack | Scroll is human-like (varied distance, eased over ~0.5-1.4 s, inner containers supported); a hidden tab cannot animate, so the *Show the agent tab while it scrolls* setting (`cfg.watch`) brings it to the front |
 | `finish {report}` | agent.runAgent | Ends the run |
@@ -89,6 +91,16 @@ The model has a small context window (`NUM_CTX`), so raw page text is never kept
 - **`read` is distilled too**: its text is shown once, then facts go to `mem.notes` (feeds scroll away). Click results say whether the page changed.
 - **Loop guard**: the same action with the same outcome 3 times in the last 8 steps appends a warning to the result and switches reasoning on (`agent.shouldThink`).
 - **Compaction**: at >= 65 % the action log is replaced by a model-written summary (`llm.compact`).
+
+### Site memory (`sites.js`)
+
+Per registrable domain (`amazon.com`, `bbc.co.uk`) the agent keeps a small profile in `storage.local`:
+- `main`: the CSS selector where the page's main content lives. Found by code (`page.readPage` reports `mainSel`), reused
+  as a hint on the next visit; the model never writes it.
+- `notes`: up to 6 short tips. Written by the model with `site_note`, or by `llm.reflectOnSite`, a no-thinking call after a
+  successful run (>= 3 steps, site visited >= 2 snapshots) asking for 0-2 reusable tips.
+- While the agent is on a known site, `llm.buildMessages` adds one `Site guide for <domain> ...` line. Profiles unused for
+  60 days are dropped. ⚙ shows the count and a *Forget all* button.
 
 ### State
 

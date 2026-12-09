@@ -5,9 +5,22 @@
   "description": "Research the web with a local Ollama model that controls your browser.",
   "permissions": ["tabs", "scripting", "storage", "unlimitedStorage"],
   "host_permissions": ["<all_urls>"],
+  "icons": { "32": "icons/icon.svg", "96": "icons/icon.svg" },
+  "action": {
+    "default_title": "Local Agent Browsing (click to open or close)",
+    "default_icon": "icons/icon.svg"
+  },
+  "background": { "scripts": ["src/background.js"] },
+  "commands": {
+    "_execute_sidebar_action": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "Open or close the sidebar"
+    }
+  },
   "sidebar_action": {
     "default_title": "Local Agent Browsing",
     "default_panel": "sidebar.html",
+    "default_icon": "icons/icon.svg",
     "open_at_install": true
   },
   "browser_specific_settings": {

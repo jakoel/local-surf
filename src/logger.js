@@ -2,10 +2,12 @@
 
 import { api, state, cfg } from "./state.js";
 import { MAX_LOG } from "./config.js";
+import { ui } from "./bus.js";
 
 export let logs = [];          // live binding: importers always see the current array
 let saveTimer = null;
 let listener = null;
+let sinkWarned = false;      // show the "sink not reachable" message once per outage
 
 export const clip = (v, n = 800) => {
   if (v == null) return v;
@@ -35,7 +37,10 @@ export function logEvent(type, data = {}) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(persist, 400);
   if (cfg.sinkOn && cfg.sinkUrl.trim()) {
-    fetch(cfg.sinkUrl.trim(), { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(e) }).catch(() => {});
+    fetch(cfg.sinkUrl.trim(), { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(e) }).then(
+      () => { sinkWarned = false; },
+      () => { if (!sinkWarned) { sinkWarned = true; ui.addMsg("step err", "Log sink not reachable at " + cfg.sinkUrl.trim() + " (is node tools/log-sink.js running?)"); } }
+    );
   }
   if (listener) listener(e);
 }

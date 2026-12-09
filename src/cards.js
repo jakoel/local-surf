@@ -2,7 +2,7 @@
 // (scroll/click/...). createCards() returns step(action), which shows the card and gives back { done(ok, text) }.
 
 export function createCards(chatEl, emptyEl) {
-  const ICONS = { read_section: "🔎", open_many: "🗂", navigate: "🌐", read: "📖", note: "📝", click: "👆", type: "⌨️", press: "⏎", scroll: "↕", back: "↩" };
+  const ICONS = { read_section: "🔎", open_many: "🗂", navigate: "🌐", read: "📖", note: "📝", site_note: "🧭", click: "👆", type: "⌨️", press: "⏎", scroll: "↕", back: "↩" };
   const host = (u) => String(u).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 
   // Human wording for a tool call: [running title, done title, detail line].
@@ -18,7 +18,8 @@ export function createCards(chatEl, emptyEl) {
       case "read_section": return ["Reading " + nSec + " section" + (nSec === 1 ? "" : "s"), "Read " + nSec + " section" + (nSec === 1 ? "" : "s"), Array.isArray(a.reads) ? a.reads.map((r) => r.page + " " + (r.sections || [r.section]).join(",")).join("; ") : [a.page, ...(a.sections || [a.section])].join(" ")];
       case "read": return ["Reading the page", "Read the page", ""];
       case "note": return ["Taking a note", "Noted", a.text || ""];
-      case "click": return ["Clicking", "Clicked", a.ref || ""];
+      case "site_note": return ["Saving a site tip", "Saved a site tip", a.text || ""];
+    case "click": return ["Clicking", "Clicked", a.ref || ""];
       case "type": return ["Typing", "Typed", a.text || ""];
       case "press": return ["Pressing key", "Pressed key", a.key || ""];
       case "scroll": return ["Scrolling", "Scrolled", a.direction || ""];
